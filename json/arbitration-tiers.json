@@ -1,0 +1,216 @@
+{
+  "metadata": {
+    "source": "Warframe Arbitration Community Standard / 仲裁机器人判定标准",
+    "updated_at": "2026-12-17",
+    "description": "仲裁评级参考机器人判定：S 传奇（效率 ≥ 800）、A 优秀（700-799）、A- 良好（500-699）、B 普通（< 500）、SP 特殊（生存/中断等视打法而定，可打出不次于传奇的效率）。"
+  },
+  "rating_rules": [
+    { "grade": "S", "label": "传奇", "min": 800, "max": null, "color": "#FFD700" },
+    { "grade": "SP", "label": "特殊", "min": null, "max": null, "color": "#FF69B4" },
+    { "grade": "A", "label": "优秀", "min": 700, "max": 799, "color": "#90EE90" },
+    { "grade": "A-", "label": "良好", "min": 500, "max": 699, "color": "#87CEEB" },
+    { "grade": "B", "label": "普通", "min": 0, "max": 499, "color": "#C0C0C0" }
+  ],
+  "nodes": [
+    {
+      "id": "SolNode106",
+      "name": "暗猎区",
+      "planet": "火星",
+      "type": "拦截",
+      "faction": "Grineer",
+      "grade": "S",
+      "efficiency": 931,
+      "notes": "视野受限但刷怪极快，S级常客"
+    },
+    {
+      "id": "SolNode450",
+      "name": "Tyana Pass",
+      "planet": "火星",
+      "type": "镜像防御",
+      "faction": "Grineer",
+      "grade": "S",
+      "efficiency": 1263,
+      "notes": "公认极品图，出怪点极度集中，极易卡怪"
+    },
+    {
+      "id": "SolNode23",
+      "name": "Cytherean",
+      "planet": "金星",
+      "type": "拦截",
+      "faction": "Grineer",
+      "grade": "S",
+      "efficiency": 915,
+      "notes": "金星拦截高效图"
+    },
+    {
+      "id": "SolNode25",
+      "name": "Callisto",
+      "planet": "木星",
+      "type": "拦截",
+      "faction": "Grineer",
+      "grade": "S",
+      "efficiency": 980,
+      "notes": "木星拦截高效图"
+    },
+    {
+      "id": "SolNode172",
+      "name": "Xini",
+      "planet": "阋神星",
+      "type": "拦截",
+      "faction": "Infested",
+      "grade": "S",
+      "efficiency": 958,
+      "notes": "阋神星拦截高效图"
+    },
+    {
+      "id": "Munio",
+      "name": "墓垒",
+      "planet": "火卫二",
+      "type": "镜像防御",
+      "faction": "Infested",
+      "grade": "S",
+      "efficiency": 851,
+      "notes": "火卫二镜像防御"
+    },
+    {
+      "id": "SolNode118",
+      "name": "Laomedeia",
+      "planet": "海王星",
+      "type": "中断",
+      "faction": "Grineer",
+      "grade": "SP",
+      "efficiency": 944,
+      "notes": "特殊(SP级)，中断图需大量操作"
+    },
+    {
+      "id": "SolNode711",
+      "name": "Terrorem",
+      "planet": "火卫二",
+      "type": "生存",
+      "faction": "Infested",
+      "grade": "SP",
+      "efficiency": 1256,
+      "notes": "KPM极高，但需注意异融胞群恐鸟给无人机加甲"
+    },
+    {
+      "id": "SolNode409",
+      "name": "死灵塔",
+      "planet": "虚空",
+      "type": "生存",
+      "faction": "Orokin",
+      "grade": "SP",
+      "efficiency": 925,
+      "notes": "特殊(SP级)，视具体打法与控怪水平而定"
+    },
+    {
+      "id": "SolNode308",
+      "name": "Apollo",
+      "planet": "月球",
+      "type": "中断",
+      "faction": "Grineer",
+      "grade": "SP",
+      "efficiency": 987,
+      "notes": "特殊(SP级)，月球中断图"
+    },
+    {
+      "id": "SolNode405",
+      "name": "阿尼塔",
+      "planet": "虚空",
+      "type": "生存",
+      "faction": "Orokin",
+      "grade": "SP",
+      "efficiency": 995,
+      "notes": "特殊(SP级)，虚空生存图"
+    },
+    {
+      "id": "SolNode87",
+      "name": "Ganymede",
+      "planet": "木星",
+      "type": "中断",
+      "faction": "Grineer",
+      "grade": "SP",
+      "efficiency": 942,
+      "notes": "特殊(SP级)，木星中断图"
+    },
+    {
+      "id": "ClanNode16",
+      "name": "Ur",
+      "planet": "天王星",
+      "type": "中断",
+      "faction": "Infested",
+      "grade": "SP",
+      "efficiency": 1006,
+      "notes": "特殊(SP级)，天王星中断图"
+    },
+    {
+      "id": "ClanNode4",
+      "name": "Sinai",
+      "planet": "木星",
+      "type": "防御",
+      "faction": "Infested",
+      "grade": "A",
+      "efficiency": 761,
+      "notes": "木星防御，优秀级"
+    },
+    {
+      "id": "SolNode147",
+      "name": "Cinxia",
+      "planet": "谷神星",
+      "type": "拦截",
+      "faction": "Grineer",
+      "grade": "A",
+      "efficiency": 767,
+      "notes": "四个点位距离近，跑图压力小"
+    },
+    {
+      "id": "ClanNode22",
+      "name": "Seimeni",
+      "planet": "谷神星",
+      "type": "防御",
+      "faction": "Infested",
+      "grade": "A",
+      "efficiency": 779,
+      "notes": "谷神星防御，优秀级"
+    },
+    {
+      "id": "SettlementNode11",
+      "name": "Gulliver",
+      "planet": "火卫一",
+      "type": "防御",
+      "faction": "Corpus",
+      "grade": "A",
+      "efficiency": 740,
+      "notes": "常规优秀防御图"
+    },
+    {
+      "id": "SolNode408",
+      "name": "光神塔",
+      "planet": "虚空",
+      "type": "防御",
+      "faction": "Orokin",
+      "grade": "A-",
+      "efficiency": 685.8,
+      "notes": "虚空防御，环境特殊"
+    },
+    {
+      "id": "SolNode43",
+      "name": "Cerberus",
+      "planet": "冥王星",
+      "type": "拦截",
+      "faction": "Corpus",
+      "grade": "A-",
+      "efficiency": 580,
+      "notes": "C系拦截，点位较分散"
+    },
+    {
+      "id": "SolNode17",
+      "name": "Proteus",
+      "planet": "海王星",
+      "type": "防御",
+      "faction": "Grineer",
+      "grade": "A-",
+      "efficiency": 500,
+      "notes": "约 500（良好级）"
+    }
+  ]
+}

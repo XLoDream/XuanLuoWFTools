@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+  <title>XuanLuo WF Tools - 启动失败</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c0e13;
+      --bg-soft: #12151d;
+      --card: #171b26;
+      --card-2: #1d2230;
+      --line: #2b3243;
+      --text: #e8ebf2;
+      --muted: #8992a6;
+      --accent: #e6b450;
+      --danger: #ff6b6b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: var(--bg); color: var(--text); font-size: 14px;
+      overflow: hidden; user-select: none;
+      display: flex; flex-direction: column;
+    }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .titlebar {
+      display: flex; align-items: center; height: 42px; flex: none;
+      background: var(--bg-soft); border-bottom: 1px solid var(--line);
+    }
+    .tb-left { display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+    .tb-logo { width: 21px; height: 21px; flex: none; color: var(--accent); fill: currentColor; stroke: none; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 45%, transparent)); }
+    .tb-name { font-weight: 600; letter-spacing: 0.4px; font-size: 13px; }
+    .tb-drag { flex: 1; height: 100%; -webkit-app-region: drag; }
+    .tb-actions { display: flex; align-items: center; height: 100%; }
+    .win-btn { width: 44px; height: 100%; display: grid; place-items: center; color: var(--muted); -webkit-app-region: no-drag; }
+    .win-btn svg { width: 12px; height: 12px; }
+    .win-btn:hover { background: var(--card-2); color: var(--text); }
+    .win-btn.danger:hover { background: var(--danger); color: #fff; }
+    .main { flex: 1; display: grid; place-items: center; padding: 28px; }
+    .card {
+      width: 100%; max-width: 560px; background: var(--card);
+      border: 1px solid var(--line); border-radius: 12px; padding: 26px 24px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+    }
+    .icon {
+      width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+      background: rgba(255, 107, 107, 0.14); color: var(--danger); margin-bottom: 14px;
+    }
+    .icon svg { width: 20px; height: 20px; }
+    h1 { font-size: 18px; margin-bottom: 8px; }
+    p { color: var(--muted); line-height: 1.6; margin-bottom: 16px; }
+    .detail {
+      background: var(--bg-soft); border: 1px solid var(--line); border-radius: 8px;
+      padding: 10px 12px; font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px; color: var(--danger); word-break: break-all;
+      max-height: 140px; overflow-y: auto; user-select: text;
+    }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+    .btn {
+      padding: 7px 16px; border-radius: 8px; font-size: 13px;
+      border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+    .btn.primary:hover { filter: brightness(1.08); }
+  </style>
+</head>
+<body>
+  <header class="titlebar">
+    <div class="tb-left">
+      <svg class="tb-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path fill="currentColor" opacity=".45" d="M13.8 26.4C9.8 25 6.2 22.6 3.8 19.2c3.8.6 7 2.4 9.2 4.8.4.8.6 1.6.8 2.4Z" />
+        <path fill="currentColor" opacity=".45" d="M18.2 26.4C22.2 25 25.8 22.6 28.2 19.2c-3.8.6-7 2.4-9.2 4.8-.4.8-.6 1.6-.8 2.4Z" />
+        <path fill="currentColor" opacity=".72" d="M15.2 26C11.2 23.2 7.6 19.2 5.4 13.6c4 1.6 7.2 4.2 9 7.6.4 1 .6 2.8.8 4.8Z" />
+        <path fill="currentColor" opacity=".72" d="M16.8 26c4-2.8 7.6-6.8 9.8-12.4-4 1.6-7.2 4.2-9 7.6-.4 1-.6 2.8-.8 4.8Z" />
+        <path fill="currentColor" d="M16 2.5c2.8 4.7 4.4 8.9 4.4 13.1 0 4.3-1.8 7.6-4.4 10.4-2.6-2.8-4.4-6.1-4.4-10.4C11.6 11.4 13.2 7.2 16 2.5Z" />
+        <path fill="currentColor" d="M5.4 26.2c3.4 2.1 7.1 3.2 10.6 3.2s7.2-1.1 10.6-3.2c-3.5.8-7 1.2-10.6 1.2s-7.1-.4-10.6-1.2Z" />
+      </svg>
+      <span class="tb-name">XuanLuo WF Tools</span>
+    </div>
+    <div class="tb-drag"></div>
+    <div class="tb-actions">
+      <button class="win-btn danger" id="btnClose" title="关闭">
+        <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="card">
+      <div class="icon">
+        <svg viewBox="0 0 24 24"><path d="M12 8v5" /><circle cx="12" cy="16.5" r="0.6" fill="currentColor" /></svg>
+      </div>
+      <h1>启动失败</h1>
+      <p>获取世界状态数据时出错，无法进入主页面。请检查网络连接后重试。</p>
+      <div class="detail" id="detail">—</div>
+      <div class="actions">
+        <button class="btn" id="btnQuit">退出</button>
+        <button class="btn primary" id="btnRetry">重试</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const msg = new URLSearchParams(location.search).get('msg');
+    if (msg) document.getElementById('detail').textContent = msg;
+    document.getElementById('btnClose').addEventListener('click', () => window.winCtl?.close());
+    document.getElementById('btnQuit').addEventListener('click', () => window.winCtl?.close());
+    document.getElementById('btnRetry').addEventListener('click', () => window.winCtl?.retry());
+  </script>
+</body>
+</html>

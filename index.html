@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://www-static.warframe.com https://cdn.warframestat.us https://warframe.market; connect-src 'self'; frame-src https://warframe.market; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>XuanLuo WF Tools</title>
+  <link rel="icon" href="icon/app.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- ============ 标题栏（含窗口控制） ============ -->
+    <header class="titlebar">
+      <div class="tb-left">
+        <svg class="tb-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path fill="currentColor" opacity=".45" d="M13.8 26.4C9.8 25 6.2 22.6 3.8 19.2c3.8.6 7 2.4 9.2 4.8.4.8.6 1.6.8 2.4Z" />
+          <path fill="currentColor" opacity=".45" d="M18.2 26.4C22.2 25 25.8 22.6 28.2 19.2c-3.8.6-7 2.4-9.2 4.8-.4.8-.6 1.6-.8 2.4Z" />
+          <path fill="currentColor" opacity=".72" d="M15.2 26C11.2 23.2 7.6 19.2 5.4 13.6c4 1.6 7.2 4.2 9 7.6.4 1 .6 2.8.8 4.8Z" />
+          <path fill="currentColor" opacity=".72" d="M16.8 26c4-2.8 7.6-6.8 9.8-12.4-4 1.6-7.2 4.2-9 7.6-.4 1-.6 2.8-.8 4.8Z" />
+          <path fill="currentColor" d="M16 2.5c2.8 4.7 4.4 8.9 4.4 13.1 0 4.3-1.8 7.6-4.4 10.4-2.6-2.8-4.4-6.1-4.4-10.4C11.6 11.4 13.2 7.2 16 2.5Z" />
+          <path fill="currentColor" d="M5.4 26.2c3.4 2.1 7.1 3.2 10.6 3.2s7.2-1.1 10.6-3.2c-3.5.8-7 1.2-10.6 1.2s-7.1-.4-10.6-1.2Z" />
+        </svg>
+        <span class="tb-name">XuanLuo WF Tools</span>
+      </div>
+      <div class="tb-drag"></div>
+      <div class="tb-actions">
+        <button class="win-btn" id="btnMin" title="最小化">
+          <svg viewBox="0 0 12 12"><path d="M2 6h8" /></svg>
+        </button>
+        <button class="win-btn danger" id="btnClose" title="关闭">
+          <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ============ 顶部导航栏 ============ -->
+    <nav class="topnav">
+      <div class="topnav-items">
+        <div class="nav-indicator" id="navIndicator"></div>
+        <button class="nav-item active" data-view="home">
+          <svg viewBox="0 0 24 24"><path d="M12 2.8 20.2 7.5v9L12 21.2 3.8 16.5v-9z" /><path d="M12 7.4 16.3 12 12 16.6 7.7 12z" /></svg>
+          <span>Warframe状态</span>
+        </button>
+        <button class="nav-item" data-view="arbitration">
+          <svg viewBox="0 0 24 24"><path d="M12 3.5v17" /><path d="M5 7.5h14" /><path d="M8.5 20.5h7" /><path d="M5 7.5 2.8 13a2.5 2.5 0 0 0 4.4 0L5 7.5Z" /><path d="M19 7.5 16.8 13a2.5 2.5 0 0 0 4.4 0L19 7.5Z" /></svg>
+          <span>仲裁</span>
+        </button>
+        <button class="nav-item" data-view="wm">
+          <svg viewBox="0 0 24 24"><path d="M4 5.5h16v13H4z" /><path d="M8 9.5l1.5 5 2.5-4 2.5 4 1.5-5" /></svg>
+          <span>WM</span>
+        </button>
+        <button class="nav-item" data-view="inventory">
+          <svg viewBox="0 0 24 24"><path d="M3.5 8.5h17v11h-17z" /><path d="M3.5 8.5 6 4.5h12l2.5 4" /><path d="M3.5 13h17" /><path d="M10 13v2.5h4V13" /></svg>
+          <span>我的库存</span>
+        </button>
+        <button class="nav-item" data-view="tools">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="11" rx="2" /><path d="M9 8V6.4A1.4 1.4 0 0 1 10.4 5h3.2A1.4 1.4 0 0 1 15 6.4V8" /><path d="M3.5 13h17" /><path d="M10 13v2.2h4V13" /></svg>
+          <span>工具箱</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="13" cy="17" r="2" /></svg>
+          <span>设置</span>
+        </button>
+      </div>
+      <div class="topnav-right">
+        <button class="topnav-refresh" id="btnTheme" title="切换浅色/深色主题">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" /></svg>
+          <span id="themeLabel">主题</span>
+        </button>
+        <button class="topnav-refresh" id="btnRefresh" title="刷新世界状态数据">
+          <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v5h-5" /></svg>
+          <span>刷新数据</span>
+        </button>
+        <div class="topnav-cycles" id="topnavCycles"></div>
+      </div>
+    </nav>
+    <nav class="home-subnav" id="homeSubnav" aria-label="Warframe状态卡片导航"></nav>
+    <nav class="inv-tabs inv-subnav" id="invTabs" aria-label="我的库存子导航" hidden></nav>
+    <div class="inv-statbar" id="invOverview" aria-label="库存账号概览" hidden></div>
+
+    <div class="body">
+      <!-- ============ 侧边选项栏 ============ -->
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <span class="sb-kicker">OPTIONS</span>
+          <b id="sbTitle">Warframe状态</b>
+        </div>
+
+        <div class="subgroup" data-sub="wm" hidden>
+          <div class="sub-label">WM 页面</div>
+          <button class="sub-item active" data-wm-page="market">物品交易市场</button>
+          <button class="sub-item" data-wm-page="riven">裂罅市场</button>
+          <button class="sub-item" data-wm-page="recent">最近订单</button>
+          <button class="sub-item" data-wm-page="my">我的订单</button>
+          <button class="sub-item" data-wm-page="account">账户设置</button>
+        </div>
+
+        <div class="subgroup" data-sub="tools" hidden>
+          <div class="sub-label">工具</div>
+          <button class="sub-item active" data-tool="rivenValues">裂罅数值列表</button>
+        </div>
+
+        <div class="subgroup" data-sub="settings" hidden>
+          <div class="sub-label">设置分区</div>
+          <button class="sub-item active" data-scroll="setGeneral">通用</button>
+          <button class="sub-item" data-scroll="setStorage">数据与存储</button>
+          <button class="sub-item" data-scroll="setAbout">关于</button>
+        </div>
+      </aside>
+
+      <!-- ============ 内容栏 ============ -->
+      <main class="content">
+        <!-- ---------- 首页 ---------- -->
+        <section class="view active" id="view-home">
+          <div class="view-head">
+            <div>
+              <h1>Warframe状态</h1>
+              <p>欢迎使用 XuanLuo WF Tools。</p>
+            </div>
+          </div>
+          <div class="panel-row" id="panelRow">
+            <div class="card event-panel" data-panel="events" data-width="33">
+              <div class="card-head">
+                <h2>活动</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="event-grid" id="eventList">
+                <div class="empty"><b>加载中…</b></div>
+              </div>
+            </div>
+            <div class="card event-panel" data-panel="alerts" data-width="33">
+              <div class="card-head">
+                <h2>警报</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="event-grid" id="alertList">
+                <div class="empty"><b>加载中…</b></div>
+              </div>
+            </div>
+            <div class="card event-panel" data-panel="invasions" data-width="33" hidden>
+              <div class="card-head">
+                <h2>入侵</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="invasionList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="sortie" data-width="33">
+              <div class="card-head">
+                <h2>突击</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="event-grid" id="sortieList">
+                <div class="event-grid" id="dailySortieList">
+                  <div class="empty"><b>加载中…</b></div>
+                </div>
+                <div class="event-grid" id="archonList">
+                  <div class="empty"><b>加载中…</b></div>
+                </div>
+              </div>
+            </div>
+            <div class="card event-panel" data-panel="fissures-normal" data-width="33">
+              <div class="card-head">
+                <h2>普通裂缝</h2>
+                <div class="panel-tools">
+                  <button type="button" class="panel-link fissure-mark-btn" data-diff="普通">标记</button>
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="fissureListNormal"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="fissures-hard" data-width="33">
+              <div class="card-head">
+                <h2>钢铁裂缝</h2>
+                <div class="panel-tools">
+                  <button type="button" class="panel-link fissure-mark-btn" data-diff="钢铁">标记</button>
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="fissureListHard"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="fissures-storm" data-width="33">
+              <div class="card-head">
+                <h2>风暴裂缝（九重天）</h2>
+                <div class="panel-tools">
+                  <button type="button" class="panel-link fissure-mark-btn" data-diff="九重天">标记</button>
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="fissureListStorm"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="duviri" data-width="33">
+              <div class="card-head">
+                <h2>双衍王境</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="duviriList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="nightwave" data-width="33">
+              <div class="card-head">
+                <h2>电波</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="nightwaveList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="arbitration" data-width="33">
+              <div class="card-head">
+                <h2>仲裁</h2>
+                <div class="panel-tools">
+                  <button class="panel-link" id="btnOpenArbList">全部仲裁列表</button>
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="arbitrationList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="steel-path" data-width="33">
+              <div class="card-head">
+                <h2>钢铁之路奖励</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="steelPathList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="steel-rotation" data-width="33">
+              <div class="card-head">
+                <h2>轮换奖励</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="steelRotationList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="steel-incursions" data-width="33" hidden>
+              <div class="card-head">
+                <h2>每日钢铁入侵</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="steelIncursionsList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="daily-deals" data-width="33">
+              <div class="card-head">
+                <h2>每日特惠</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="dailyDealsList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="archimedeas-deep" data-width="33">
+              <div class="card-head">
+                <h2>深层科研</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="archimedeasDeepList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="archimedeas-temporal" data-width="33">
+              <div class="card-head">
+                <h2>时光科研</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="archimedeasTemporalList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+            <div class="card event-panel" data-panel="descendia" data-width="33">
+              <div class="card-head">
+                <h2>沉沦之地</h2>
+                <div class="panel-tools">
+                  <span class="drag-handle" title="拖动排序">⋮⋮</span>
+                </div>
+              </div>
+              <div class="mini-list" id="descendiaList"><div class="empty"><b>加载中…</b></div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 分类页 ---------- -->
+        <section class="view" id="view-category">
+          <div class="view-head">
+            <div>
+              <h1 id="categoryTitle">分类</h1>
+              <p id="categoryDesc">仅显示该分类的卡片。</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn-sm" id="btnCategoryBack">返回Warframe状态</button>
+            </div>
+          </div>
+          <div id="categoryMount"></div>
+        </section>
+
+        <!-- ---------- 关注 ---------- -->
+        <section class="view" id="view-followed">
+          <div class="view-head">
+            <div>
+              <h1>关注</h1>
+              <p>仅显示已勾选关注的卡片。</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn-sm primary" id="btnAddFollowed">增加卡片</button>
+              <button class="btn-sm" id="btnFollowedBack">返回Warframe状态</button>
+            </div>
+          </div>
+          <div class="empty" id="followedEmpty" hidden>
+            <b>暂无关注的卡片</b>
+            <p>点击右上角“增加卡片”，选择要显示的卡片。</p>
+          </div>
+          <div id="followedMount"></div>
+        </section>
+
+        <!-- ---------- 仲裁 ---------- -->
+        <section class="view" id="view-arbitration">
+          <div class="view-head">
+            <div>
+              <h1>仲裁</h1>
+              <p>当前仲裁任务、下个任务、下个效率任务与全部仲裁排期。</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn-sm" id="btnArbBack">返回Warframe状态</button>
+            </div>
+          </div>
+          <div class="card arb-page-card">
+            <div class="arb-summary" id="arbSummary">
+              <div class="arb-sum-card current">
+                <div class="arb-sum-label">当前任务</div>
+                <div class="arb-sum-body" id="arbCurrentTask"><div class="arb-sum-empty">加载中…</div></div>
+              </div>
+              <div class="arb-sum-card">
+                <div class="arb-sum-label">下个任务</div>
+                <div class="arb-sum-body" id="arbNextTask"><div class="arb-sum-empty">加载中…</div></div>
+              </div>
+              <div class="arb-sum-card">
+                <div class="arb-sum-label">下个效率任务</div>
+                <div class="arb-sum-body" id="arbNextEffTask"><div class="arb-sum-empty">加载中…</div></div>
+              </div>
+            </div>
+            <div class="arb-list-head">全部仲裁列表</div>
+            <div class="arb-filters">
+              <input type="text" class="arb-input" id="arbSearch" placeholder="搜索节点 / 星球 / 类型…" />
+              <select class="arb-select" id="arbGradeFilter">
+                <option value="">全部等级</option>
+              </select>
+              <select class="arb-select" id="arbPlanetFilter">
+                <option value="">全部星球</option>
+              </select>
+              <select class="arb-select" id="arbTypeFilter">
+                <option value="">全部任务</option>
+              </select>
+              <select class="arb-select" id="arbRangeFilter">
+                <option value="all">全部排期</option>
+                <option value="6">未来 6 小时</option>
+                <option value="12">未来 12 小时</option>
+                <option value="24">未来 24 小时</option>
+                <option value="72" selected>未来 3 天</option>
+                <option value="168">未来 7 天</option>
+                <option value="720">未来 30 天</option>
+              </select>
+              <button class="btn-sm" id="arbFilterReset">重置</button>
+              <span class="arb-count" id="arbCount"></span>
+            </div>
+            <div class="arb-table" id="arbTable"><div class="empty"><b>加载中…</b></div></div>
+            <div class="arb-pager" id="arbPager" hidden>
+              <button class="btn-sm" id="arbPrevPage">上一页</button>
+              <span class="arb-page-info" id="arbPageInfo">第 1 / 1 页</span>
+              <button class="btn-sm" id="arbNextPage">下一页</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 虚空商人 ---------- -->
+        <section class="view" id="view-voidTrader">
+          <div class="view-head">
+            <div>
+              <h1>虚空商人</h1>
+              <p>Baro Ki'Teer 的到访状态、地点与商品列表。</p>
+            </div>
+          </div>
+          <div class="trader-overview" id="traderOverview"></div>
+          <div class="card trader-card">
+            <div class="card-head">
+              <h2>商品列表</h2>
+              <span class="trader-count" id="traderCount"></span>
+            </div>
+            <div class="trader-inventory" id="traderInventory">
+              <div class="empty"><b>加载中…</b></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- Vault宝库 ---------- -->
+        <section class="view" id="view-vaultTrader">
+          <div class="view-head">
+            <div>
+              <h1>Vault宝库</h1>
+              <p>Varzia 的轮换状态、地点与商品列表。</p>
+            </div>
+          </div>
+          <div class="trader-overview" id="vaultOverview"></div>
+          <div class="card trader-card">
+            <div class="card-head">
+              <h2>商品列表</h2>
+              <span class="trader-count" id="vaultCount"></span>
+            </div>
+            <div class="trader-inventory" id="vaultInventory">
+              <div class="empty"><b>加载中…</b></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 日历 ---------- -->
+        <section class="view" id="view-calendar">
+          <div class="view-head">
+            <div>
+              <h1>日历</h1>
+              <p>霍瓦尼亚日历事件、挑战与奖励。</p>
+            </div>
+          </div>
+          <div class="trader-overview" id="calendarOverview"></div>
+          <div class="card calendar-card">
+            <div class="card-head">
+              <h2>日历事件</h2>
+              <span class="trader-count" id="calendarCount"></span>
+            </div>
+            <div class="calendar-days" id="calendarDays">
+              <div class="empty"><b>加载中…</b></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 我的库存 ---------- -->
+        <section class="view" id="view-inventory">
+          <div class="view-head">
+            <div>
+              <h1>我的库存</h1>
+              <p>读取 AlecaFrame 同步的本机库存快照，支持搜索、分类与数量统计。</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn-sm primary" id="btnRefreshInventory">刷新库存</button>
+              <button class="btn-sm" id="btnOpenInventoryDataDir">打开数据目录</button>
+            </div>
+          </div>
+
+          <div class="wm-notice inv-notice" id="invNotice">
+            <b>本功能依托于 AlecaFrame 运行。</b>
+            请先启动 AlecaFrame 并在游戏内完成库存同步，再点击「刷新库存」将
+            <code>%LOCALAPPDATA%\AlecaFrame\lastData.dat</code> 复制到应用数据目录并解密展示。
+            <span id="invStatusText"></span>
+          </div>
+
+          <div class="card inv-card">
+            <div class="inv-toolbar">
+              <div class="wm-search-box inv-search-box">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+                <input id="invSearch" class="wm-input" type="search" placeholder="搜索物品名称 / 英文 / 类型…" autocomplete="off" />
+              </div>
+              <button type="button" class="inv-tool-btn" id="btnInvFilters">筛选 <span id="invFilterBadge" class="inv-filter-badge" hidden>0</span></button>
+              <button type="button" class="inv-tool-btn" id="btnInvPrices" title="从 Warframe Market 获取卖价（缓存 30 分钟，限流 2 次/秒）">刷新交易价格</button>
+              <span class="inv-price-info" id="invPriceInfo"></span>
+              <select id="invSort" class="wm-select wm-select-sm">
+                <option value="name">按名称</option>
+                <option value="price-desc">按白金从高到低</option>
+                <option value="price-asc">按白金从低到高</option>
+                <option value="ducats-desc">按杜卡德从高到低</option>
+                <option value="count-desc">按数量从多到少</option>
+                <option value="count-asc">按数量从少到多</option>
+                <option value="rank-desc">按等级从高到低</option>
+              </select>
+              <span class="trader-count" id="invCount"></span>
+            </div>
+
+            <div class="inv-filter-panel" id="invFilterPanel" hidden>
+              <div class="inv-filter-head">
+                <b>筛选全部物品</b>
+                <button type="button" class="inv-filter-close" id="btnInvCloseFilters">
+                  <span aria-hidden="true">✕</span> 关闭筛选
+                </button>
+              </div>
+              <div class="inv-filter-grid">
+                <div class="inv-filter-col">
+                  <div class="inv-filter-group" data-group="selling" title="Selling">
+                    <div class="inv-filter-label">出售建议</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="safe">可安全上架</button>
+                    </div>
+                  </div>
+                  <div class="inv-filter-group" data-group="result" title="Resulting item">
+                    <div class="inv-filter-label">成品状态</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="owned">已拥有 / 已精通</button>
+                      <button type="button" data-value="unowned">未拥有或未精通</button>
+                    </div>
+                  </div>
+                  <div class="inv-filter-group" data-group="copies" title="Copies owned">
+                    <div class="inv-filter-label">持有份数</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="multi">多于一份</button>
+                      <button type="button" data-value="single">至多一份</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="inv-filter-col">
+                  <div class="inv-filter-group" data-group="vault" title="Vault status">
+                    <div class="inv-filter-label">入库状态</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="vaulted">已入库</button>
+                      <button type="button" data-value="unvaulted">未入库</button>
+                    </div>
+                  </div>
+                  <div class="inv-filter-group" data-group="myorder" id="invFilterMyOrder" title="市场订单（需登录 Warframe Market）">
+                    <div class="inv-filter-label">市场订单</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="listed">已上架</button>
+                      <button type="button" data-value="notlisted">未上架</button>
+                    </div>
+                  </div>
+                  <div class="inv-filter-group" data-group="parttype" title="Part type">
+                    <div class="inv-filter-label">部件类型</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="nonprime">非 Prime</button>
+                      <button type="button" data-value="prime">Prime</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="inv-filter-col">
+                  <div class="inv-filter-group" data-group="set" title="Set completion">
+                    <div class="inv-filter-label">套装进度</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="complete">已集齐套装</button>
+                      <button type="button" data-value="incomplete">未集齐套装</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="inv-filter-foot">
+                <span id="invFilterHint">点选条件即时筛选，同组互斥、不同组叠加；再次点击可取消。</span>
+                <button type="button" class="btn-sm" id="btnInvResetFilters">重置筛选</button>
+              </div>
+            </div>
+
+            <div class="inv-items" id="invList">
+              <div class="empty"><b>加载中…</b></div>
+            </div>
+            <div class="wm-list-footer">
+              <button class="btn-sm" id="invMore" hidden>显示更多</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- WM ---------- -->
+        <section class="view" id="view-wm">
+          <div class="wm-page active" data-wm-page="market">
+            <div class="view-head">
+              <div>
+                <h1>物品交易市场</h1>
+                <p>查询 Warframe Market 物品价格与在线玩家订单。</p>
+              </div>
+              <div class="head-actions">
+                <button class="btn-sm" id="wfmItemsRefresh">刷新物品库</button>
+              </div>
+            </div>
+            <div class="wm-market-toolbar">
+              <div class="wm-search-box">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+                <input id="wfmItemSearch" class="wm-input" type="search" placeholder="搜索物品名称或 slug..." autocomplete="off" />
+              </div>
+              <select id="wfmCategory" class="wm-select">
+                <option value="all">全部分类</option>
+                <option value="warframe">战甲</option>
+                <option value="weapon">武器</option>
+                <option value="mod">MOD</option>
+                <option value="arcane">赋能</option>
+                <option value="prime">Prime 部件</option>
+                <option value="relic">遗物</option>
+                <option value="other">其他</option>
+              </select>
+            </div>
+            <div class="wm-market-grid">
+              <div class="card wm-list-card">
+                <div class="card-head">
+                  <h2>物品库</h2>
+                  <span class="wm-count" id="wfmItemCount"></span>
+                </div>
+                <div class="wm-item-list" id="wfmItemList">
+                  <div class="empty"><b>加载中…</b></div>
+                </div>
+                <div class="wm-list-footer">
+                  <button class="btn-sm" id="wfmItemMore" hidden>加载更多</button>
+                </div>
+              </div>
+              <div class="card wm-order-card">
+                <div class="card-head">
+                  <h2 id="wfmOrderTitle">订单详情</h2>
+                  <div class="panel-tools">
+                    <span class="wm-slug" id="wfmOrderSlug"></span>
+                    <button class="panel-link" id="wfmOpenWeb" hidden>打开市场页</button>
+                  </div>
+                </div>
+                <div class="wm-order-panel" id="wfmOrderPanel">
+                  <div class="empty"><b>选择左侧物品查看订单</b><p>显示当前最低出售与最高收购订单。</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wm-page" data-wm-page="riven">
+            <div class="view-head">
+              <div>
+                <h1>裂罅市场</h1>
+                <p>浏览 Warframe Market 裂罅 Mod 拍卖，筛选词条并联系玩家买卖。</p>
+              </div>
+              <div class="head-actions">
+                <button class="btn-sm primary" id="wfmRivenUploadOrder">紫卡订单上传</button>
+                <button class="btn-sm" id="wfmRivenOpenWeb2" hidden>打开市场页</button>
+                <button class="btn-sm" id="wfmRivenRefreshWeapon" hidden>刷新当前武器</button>
+              </div>
+            </div>
+            <div class="wm-notice" id="wfmRivenNotice" hidden></div>
+            <div class="wm-market-grid">
+              <div class="card riven-filter-card">
+                <div class="card-head">
+                  <h2>筛选</h2>
+                  <button class="btn-sm" id="wfmRivenReset">重置</button>
+                </div>
+                <div class="riven-filter-body">
+                  <div class="riven-filter-field riven-search-wrap">
+                    <span>武器搜索</span>
+                    <div class="wm-search-box">
+                      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+                      <input id="wfmRivenSearch" class="wm-input" type="text" placeholder="输入武器名称..." autocomplete="off" />
+                      <button type="button" class="riven-search-clear" id="wfmRivenSearchClear" title="清空">✕</button>
+                      <div class="riven-suggest" id="wfmRivenSuggest" hidden></div>
+                    </div>
+                  </div>
+                  <div class="riven-filter-row">
+                    <label class="riven-filter-field">
+                      <span>武器类型</span>
+                      <select id="wfmRivenType" class="wm-select">
+                        <option value="all">全部类型</option>
+                        <option value="rifle">步枪</option>
+                        <option value="shotgun">霰弹枪</option>
+                        <option value="pistol">手枪</option>
+                        <option value="melee">近战</option>
+                        <option value="kitgun">组合枪</option>
+                        <option value="zaw">Zaw</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="riven-filter-field">
+                    <span>卖家状态</span>
+                    <div class="wm-seg riven-status-seg" id="wfmRivenStatus">
+                      <button type="button" class="wm-seg-btn active" data-value="all"><i class="status-dot dot-all"></i>全部</button>
+                      <button type="button" class="wm-seg-btn" data-value="ingame"><i class="status-dot dot-ingame"></i>游戏中</button>
+                      <button type="button" class="wm-seg-btn" data-value="online"><i class="status-dot dot-online"></i>在线</button>
+                      <button type="button" class="wm-seg-btn" data-value="offline"><i class="status-dot dot-offline"></i>离线</button>
+                    </div>
+                  </div>
+                  <div class="riven-filter-field">
+                    <span>交易类型</span>
+                    <div class="wm-seg riven-status-seg" id="wfmRivenTrade">
+                      <button type="button" class="wm-seg-btn active" data-value="all">全部</button>
+                      <button type="button" class="wm-seg-btn" data-value="auction">拍卖</button>
+                      <button type="button" class="wm-seg-btn" data-value="direct">直售</button>
+                    </div>
+                  </div>
+                  <div class="riven-filter-row">
+                    <div class="riven-filter-field riven-pop-wrap">
+                      <span class="pos">正面词条（最多3个）</span>
+                      <button type="button" class="riven-select-btn" id="wfmRivenPosBox">
+                        <span id="wfmRivenPosText">未选择</span>
+                      </button>
+                      <div class="riven-popover riven-popover-wide" id="wfmRivenPosMenu" hidden>
+                        <div class="riven-pop-cols">
+                          <div class="riven-pop-main">
+                            <input id="wfmRivenPosSearch" class="riven-pop-search" type="text" placeholder="搜索词条..." autocomplete="off" />
+                            <div class="riven-pop-list" id="wfmRivenPosList"></div>
+                          </div>
+                          <div class="riven-pop-quick">
+                            <div class="riven-pop-quick-title">常用词条</div>
+                            <div id="wfmRivenQuickList"></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="riven-filter-row">
+                    <div class="riven-filter-field riven-pop-wrap">
+                      <span class="neg">负面词条</span>
+                      <button type="button" class="riven-select-btn" id="wfmRivenNegBox">
+                        <span id="wfmRivenNegText">任何</span>
+                      </button>
+                      <div class="riven-popover" id="wfmRivenNegMenu" hidden>
+                        <div class="riven-pop-list" id="wfmRivenNegList"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="riven-filter-row">
+                    <label class="riven-filter-field">
+                      <span>极性</span>
+                      <select id="wfmRivenPolarity" class="wm-select">
+                        <option value="all">全部极性</option>
+                        <option value="madurai">Madurai</option>
+                        <option value="vazarin">Vazarin</option>
+                        <option value="naramon">Naramon</option>
+                        <option value="unairu">Unairu</option>
+                        <option value="zenurik">Zenurik</option>
+                        <option value="none">无极性</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="riven-filter-row">
+                    <div class="riven-filter-field">
+                      <span>最低 - 最高</span>
+                      <div class="riven-price-pair">
+                        <input id="wfmRivenMinPrice" class="wm-input" type="number" min="0" placeholder="最低" />
+                        <i class="riven-price-sep">-</i>
+                        <input id="wfmRivenMaxPrice" class="wm-input" type="number" min="0" placeholder="最高" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="card wm-order-card">
+                <div class="card-head">
+                  <h2 id="wfmRivenOrderTitle">拍卖详情</h2>
+                  <span class="wm-slug" id="wfmRivenOrderSlug"></span>
+                </div>
+                <div class="wm-order-panel" id="wfmRivenOrderPanel">
+                  <div class="empty"><b>搜索武器查看拍卖</b><p>在左侧搜索框输入武器名称，选择武器后显示其裂罅 Mod 拍卖订单。</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wm-page" data-wm-page="recent">
+            <div class="view-head">
+              <div>
+                <h1>最近订单</h1>
+                <p>最近 4 小时内在线玩家发布的可见订单。</p>
+              </div>
+              <div class="head-actions">
+                <select id="wfmRecentType" class="wm-select wm-select-sm">
+                  <option value="all">全部类型</option>
+                  <option value="sell">出售</option>
+                  <option value="buy">收购</option>
+                </select>
+                <button class="btn-sm primary" id="wfmRecentRefresh">刷新</button>
+              </div>
+            </div>
+            <div class="card wm-table-card">
+              <div class="card-head">
+                <h2>订单列表</h2>
+                <span class="wm-count" id="wfmRecentCount"></span>
+              </div>
+              <div class="wm-table-wrap" id="wfmRecentList">
+                <div class="empty"><b>点击刷新加载最近订单</b></div>
+              </div>
+              <div class="wm-list-footer">
+                <button class="btn-sm" id="wfmRecentMore" hidden>显示更多</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="wm-page" data-wm-page="my">
+            <div class="view-head">
+              <div>
+                <h1>我的订单</h1>
+                <p>管理你在 Warframe Market 发布的订单。</p>
+              </div>
+              <div class="head-actions">
+                <select id="wfmMyType" class="wm-select wm-select-sm">
+                  <option value="all">全部类型</option>
+                  <option value="sell">出售</option>
+                  <option value="buy">收购</option>
+                </select>
+                <button class="btn-sm primary" id="wfmMyCreate">上架订单</button>
+                <button class="btn-sm" id="wfmMyRefresh">刷新</button>
+              </div>
+            </div>
+            <div class="wm-notice" id="wfmMyNotice" hidden></div>
+            <div class="card wm-table-card">
+              <div class="card-head">
+                <h2>我的订单</h2>
+                <span class="wm-count" id="wfmMyCount"></span>
+              </div>
+              <div class="wm-table-wrap" id="wfmMyList">
+                <div class="empty"><b>请先在“账户设置”填写访问令牌</b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wm-page" data-wm-page="account">
+            <div class="view-head">
+              <div>
+                <h1>账户设置</h1>
+                <p>设置 Warframe Market 登录、平台与访问令牌。</p>
+              </div>
+            </div>
+            <div class="wm-account-grid">
+              <div class="card wm-account-card">
+                <div class="card-head"><h2>账号登录</h2></div>
+                <div class="wm-form">
+                  <p class="wm-hint">打开 Warframe Market 官方登录窗口，使用邮箱和密码登录；登录成功后会自动保存令牌，密码不会经过本客户端。</p>
+                  <div class="wm-form-actions">
+                    <button class="btn-sm primary" id="wfmLoginBtn">打开官方登录窗口</button>
+                  </div>
+                  <div class="wm-divider"></div>
+                  <label class="wm-field">
+                    <span>或手动填写访问令牌</span>
+                    <input id="wfmTokenInput" class="wm-input" type="password" placeholder="粘贴访问令牌（Bearer Token）" autocomplete="off" />
+                  </label>
+                  <div class="wm-form-actions">
+                    <button class="btn-sm" id="wfmTokenSave">保存并验证</button>
+                    <button class="btn-sm" id="wfmTokenClear">清除令牌</button>
+                  </div>
+                  <p class="wm-hint">令牌保存在本机 userdata/config.json，仅用于访问“我的订单”和个人资料。</p>
+                </div>
+              </div>
+              <div class="card wm-account-card">
+                <div class="card-head"><h2>平台设置</h2></div>
+                <div class="wm-form">
+                  <label class="wm-field">
+                    <span>市场平台</span>
+                    <select id="wfmPlatformSelect" class="wm-select">
+                      <option value="pc">PC</option>
+                      <option value="ps4">PS4</option>
+                      <option value="xbox">Xbox</option>
+                      <option value="switch">Switch</option>
+                      <option value="mobile">Mobile</option>
+                    </select>
+                  </label>
+                  <label class="wm-check">
+                    <input type="checkbox" id="wfmCrossplayCheck" />
+                    <span>包含跨平台订单（Switch 不支持）</span>
+                  </label>
+                  <div class="wm-form-actions">
+                    <button class="btn-sm primary" id="wfmPlatformSave">保存平台设置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card wm-account-card">
+              <div class="card-head">
+                <h2>在线状态</h2>
+                <span class="wm-count" id="wfmPresenceState"></span>
+              </div>
+              <div class="wm-presence">
+                <div class="wm-presence-options">
+                  <button type="button" class="wm-presence-btn" data-wfm-status="online">在线</button>
+                  <button type="button" class="wm-presence-btn" data-wfm-status="ingame">游戏中</button>
+                  <button type="button" class="wm-presence-btn" data-wfm-status="invisible">隐身</button>
+                </div>
+                <div class="wm-presence-current" id="wfmPresenceCurrent">尚未连接</div>
+              </div>
+            </div>
+            <div class="card wm-account-card">
+              <div class="card-head"><h2>个人资料</h2></div>
+              <div id="wfmProfile" class="wm-profile">
+                <div class="empty"><b>填写令牌后保存即可查看资料</b></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 工具箱 ---------- -->
+        <section class="view" id="view-tools">
+          <div id="toolRivenValues">
+            <div class="view-head">
+              <div>
+                <h1>裂罅数值列表</h1>
+                <p>选择武器类型、裂罅 MOD 等级与属性设置，查看各词条的最低、最高与平均值（裂罅倾向固定为 1.20x）。</p>
+              </div>
+            </div>
+            <div class="card rv-controls-card">
+              <div class="rv-controls">
+                <label class="rv-field">
+                  <span>武器类型</span>
+                  <select id="rvType" class="wm-select">
+                    <option value="">选择类型</option>
+                    <option value="rifle">步枪</option>
+                    <option value="shotgun">霰弹枪</option>
+                    <option value="pistol">手枪</option>
+                    <option value="kitgun">组合枪</option>
+                    <option value="melee">近战</option>
+                    <option value="zaw">Zaw</option>
+                    <option value="archgun">曲翼枪械</option>
+                  </select>
+                </label>
+                <label class="rv-field rv-rank-field">
+                  <span>裂罅 MOD 等级 <output id="rvRankOut">等级 8</output></span>
+                  <input id="rvRank" type="range" min="0" max="8" step="1" value="8" />
+                </label>
+                <div class="rv-field">
+                  <span>正面属性</span>
+                  <div class="wm-seg" id="rvBuffSeg">
+                    <button type="button" class="wm-seg-btn active" data-value="2">2 条</button>
+                    <button type="button" class="wm-seg-btn" data-value="3">3 条</button>
+                  </div>
+                </div>
+                <div class="rv-field">
+                  <span>负面属性</span>
+                  <div class="wm-seg" id="rvCurseSeg">
+                    <button type="button" class="wm-seg-btn active" data-value="0">无</button>
+                    <button type="button" class="wm-seg-btn" data-value="1">有</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="empty" id="rvEmpty"><b>请选择武器类型</b><p>选择后显示该类型下所有裂罅词条的数值区间。</p></div>
+            <div class="rv-tables" id="rvTables" hidden>
+              <section class="card rv-table-card">
+                <div class="card-head"><h2>正面属性（普通）</h2></div>
+                <div class="rv-table-wrap">
+                  <table class="rv-table">
+                    <thead><tr><th>属性</th><th>最低</th><th>最高</th><th>平均值</th></tr></thead>
+                    <tbody id="rvNormalBody"></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="card rv-table-card">
+                <div class="card-head"><h2>正面属性（熔接）</h2></div>
+                <div class="rv-table-wrap">
+                  <table class="rv-table">
+                    <thead><tr><th>属性</th><th>最低</th><th>最高</th><th>平均值</th></tr></thead>
+                    <tbody id="rvSplicedBody"></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="card rv-table-card" id="rvNegativeCard">
+                <div class="card-head"><h2>负面属性</h2></div>
+                <div class="rv-table-wrap">
+                  <table class="rv-table">
+                    <thead><tr><th>属性</th><th>最低</th><th>最高</th><th>平均值</th></tr></thead>
+                    <tbody id="rvNegativeBody"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 设置 ---------- -->
+        <section class="view" id="view-settings">
+          <div class="view-head">
+            <div>
+              <h1>设置</h1>
+              <p>管理应用偏好、数据目录与更新。</p>
+            </div>
+          </div>
+          <div class="settings-wrap">
+            <div class="card" id="setGeneral">
+              <div class="card-head"><h2>通用</h2></div>
+              <div class="field">
+                <label>默认窗口尺寸</label>
+                <div class="hint">1750 × 900（最小 960 × 640）</div>
+              </div>
+            </div>
+            <div class="card" id="setStorage">
+              <div class="card-head"><h2>数据与存储</h2></div>
+              <div class="field">
+                <label>数据目录</label>
+                <div class="row">
+                  <div class="input path-text" id="dataDirPath">—</div>
+                  <button class="btn-sm" id="btnOpenDataDir">打开目录</button>
+                </div>
+                <div class="hint">应用全部配置与数据文件保存在该目录下的子文件夹中。</div>
+              </div>
+            </div>
+            <div class="card about-card" id="setAbout">
+              <div class="card-head"><h2>关于</h2><button class="btn-sm" id="btnCheckUpdate">检查更新</button></div>
+              <div class="about-body">
+                <svg class="about-logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <path fill="currentColor" opacity=".45" d="M13.8 26.4C9.8 25 6.2 22.6 3.8 19.2c3.8.6 7 2.4 9.2 4.8.4.8.6 1.6.8 2.4Z" />
+                  <path fill="currentColor" opacity=".45" d="M18.2 26.4C22.2 25 25.8 22.6 28.2 19.2c-3.8.6-7 2.4-9.2 4.8-.4.8-.6 1.6-.8 2.4Z" />
+                  <path fill="currentColor" opacity=".72" d="M15.2 26C11.2 23.2 7.6 19.2 5.4 13.6c4 1.6 7.2 4.2 9 7.6.4 1 .6 2.8.8 4.8Z" />
+                  <path fill="currentColor" opacity=".72" d="M16.8 26c4-2.8 7.6-6.8 9.8-12.4-4 1.6-7.2 4.2-9 7.6-.4 1-.6 2.8-.8 4.8Z" />
+                  <path fill="currentColor" d="M16 2.5c2.8 4.7 4.4 8.9 4.4 13.1 0 4.3-1.8 7.6-4.4 10.4-2.6-2.8-4.4-6.1-4.4-10.4C11.6 11.4 13.2 7.2 16 2.5Z" />
+                  <path fill="currentColor" d="M5.4 26.2c3.4 2.1 7.1 3.2 10.6 3.2s7.2-1.1 10.6-3.2c-3.5.8-7 1.2-10.6 1.2s-7.1-.4-10.6-1.2Z" />
+                </svg>
+                <div class="about-info">
+                  <b>XuanLuo WF Tools <span class="about-version" id="aboutVersion">—</span></b>
+                  <p>Warframe 世界状态、仲裁、赏金与 Warframe Market 订单查询工具。</p>
+                  <button class="gh-link" id="aboutGithub" type="button">github.com/XLoDream/XuanLuoWFTools<span>↗</span></button>
+                  <p class="hint" id="aboutVersions">运行环境检测中…</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ============ 底部状态栏 ============ -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span class="status-dot"></span>
+        <span>世界状态已同步</span>
+        <span class="status-sep">·</span>
+        <span>上次刷新 <b id="lastRefresh">—</b></span>
+        <span class="status-sep">·</span>
+        <span>每日重置 <b data-reset="daily">—</b></span>
+        <span class="status-sep">·</span>
+        <span>每周重置 <b data-reset="weekly">—</b></span>
+      </div>
+      <div class="status-news" id="statusNews">
+        <div class="status-news-viewport" id="newsList">
+          <div class="status-news-item">加载中…</div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div class="modal-mask" id="followedPickerModal">
+    <div class="modal followed-picker-modal">
+      <div class="modal-head">
+        <h2>增加卡片</h2>
+        <button class="modal-close" id="followedPickerClose" title="关闭">✕</button>
+      </div>
+      <div class="followed-picker-tip">点击卡片添加到关注页；点击已关注的卡片可移除。</div>
+      <div class="followed-picker-list" id="followedPickerList"></div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="fissureMarkModal">
+    <div class="modal fissure-mark-modal">
+      <div class="modal-head">
+        <h2>标记 · 裂缝</h2>
+        <button class="modal-close" id="fissureMarkClose" title="关闭">✕</button>
+      </div>
+      <div class="fissure-mark-body">
+        <div class="fissure-mark-col">
+          <div class="fissure-mark-col-head">难度</div>
+          <div class="fissure-mark-list" id="fissureMarkDiffList"></div>
+        </div>
+        <div class="fissure-mark-col">
+          <div class="fissure-mark-col-head">纪元</div>
+          <div class="fissure-mark-list" id="fissureMarkEraList"></div>
+        </div>
+        <div class="fissure-mark-col">
+          <div class="fissure-mark-col-head" id="fissureMarkPlanetHead">星球</div>
+          <div class="fissure-mark-list" id="fissureMarkPlanetList"></div>
+        </div>
+        <div class="fissure-mark-col">
+          <div class="fissure-mark-col-head" id="fissureMarkTypeHead">任务类型</div>
+          <div class="fissure-mark-list" id="fissureMarkTypeList"></div>
+        </div>
+        <div class="fissure-mark-col selected">
+          <div class="fissure-mark-col-head">已选择</div>
+          <div class="fissure-mark-selected" id="fissureMarkSelectedList"></div>
+        </div>
+      </div>
+      <div class="fissure-mark-recommend">
+        <div class="fissure-mark-recommend-head">
+          <span class="fissure-mark-recommend-title">推荐标记</span>
+          <span class="fissure-mark-recommend-tip">全部为钢铁难度 · 点击即可加入或移除</span>
+        </div>
+        <div class="fissure-mark-recommend-list" id="fissureMarkRecommendList"></div>
+      </div>
+      <div class="fissure-mark-foot">
+        <button type="button" class="btn-sm" id="fissureMarkClear">清空标记</button>
+        <button type="button" class="btn-sm primary" id="fissureMarkApply">应用标记</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="wfmCreateModal">
+    <div class="modal wm-create-modal">
+      <div class="modal-head">
+        <h2>上架订单</h2>
+        <button type="button" class="modal-close" id="wfmCreateClose" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body">
+        <div class="wm-create-two">
+          <div class="wm-field">
+            <span>订单种类</span>
+            <div class="wm-seg" id="wfmCreateType">
+              <button type="button" class="wm-seg-btn active" data-value="sell">卖家</button>
+              <button type="button" class="wm-seg-btn" data-value="buy">买家</button>
+            </div>
+          </div>
+          <div class="wm-field">
+            <span id="wfmCreateVisibleLabel">订单初始可见度</span>
+            <div class="wm-seg" id="wfmCreateVisible">
+              <button type="button" class="wm-seg-btn active" data-value="true">显示</button>
+              <button type="button" class="wm-seg-btn" data-value="false">隐藏</button>
+            </div>
+          </div>
+        </div>
+        <div class="wm-field wm-create-item-field">
+          <span>物品名称 <em class="wm-create-selected" id="wfmCreateItemSlug"></em></span>
+          <input id="wfmCreateItemSearch" class="wm-input" type="text" placeholder="搜索物品名称或 slug..." autocomplete="off" />
+          <div class="wm-item-suggest" id="wfmCreateSuggest" hidden></div>
+        </div>
+        <div class="wm-create-row">
+          <label class="wm-field">
+            <span>Mod 等级</span>
+            <input id="wfmCreateRank" class="wm-input" type="number" min="0" value="0" />
+          </label>
+          <label class="wm-field">
+            <span>单价（白金）</span>
+            <input id="wfmCreatePrice" class="wm-input" type="number" min="1" max="900000" value="1" placeholder="自动获取" />
+          </label>
+          <label class="wm-field">
+            <span>数量</span>
+            <input id="wfmCreateQuantity" class="wm-input" type="number" min="1" max="9999" value="1" />
+          </label>
+        </div>
+        <p class="wm-hint" id="wfmCreateHint"></p>
+        <div class="wm-form-actions wm-create-actions">
+          <button type="button" class="btn-sm" id="wfmCreateCancel">取消</button>
+          <button type="button" class="btn-sm primary" id="wfmCreateSubmit">发布订单</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="wfmCloseModal">
+    <div class="modal wm-create-modal">
+      <div class="modal-head">
+        <h2 id="wfmCloseTitle">标记已售出</h2>
+        <button type="button" class="modal-close" id="wfmCloseX" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body">
+        <p class="wm-close-info" id="wfmCloseInfo"></p>
+        <label class="wm-field">
+          <span id="wfmCloseQtyLabel">已售出数量</span>
+          <input id="wfmCloseQty" class="wm-input" type="number" min="1" value="1" />
+        </label>
+        <p class="wm-hint" id="wfmCloseHint"></p>
+        <div class="wm-form-actions wm-create-actions">
+          <button type="button" class="btn-sm" id="wfmCloseCancel">取消</button>
+          <button type="button" class="btn-sm primary" id="wfmCloseSubmit">确认</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wm-embed" id="wfmAuctionEmbed" hidden>
+    <div class="wm-embed-head">
+      <b>紫卡订单上传</b>
+      <div class="wm-embed-actions">
+        <span class="wm-embed-hint">未登录时请先在页面内登录，登录后会自动打开发布订单窗口</span>
+        <button class="btn-sm" id="wfmAuctionEmbedReload" type="button">刷新页面</button>
+        <button class="btn-sm primary" id="wfmAuctionEmbedClose" type="button">关闭</button>
+      </div>
+    </div>
+    <div class="wm-embed-body">
+      <webview id="wfmAuctionWebview" partition="persist:wfm" allowpopups></webview>
+    </div>
+  </div>
+
+  <div class="update-mask" id="updateMask" hidden>
+    <div class="update-card" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+      <span class="update-glow" aria-hidden="true"></span>
+      <div class="update-icon" id="updateIcon" data-state="checking" aria-hidden="true"></div>
+      <h3 id="updateTitle">正在检查更新</h3>
+      <p id="updateDesc">正在连接 GitHub Releases…</p>
+      <div class="update-ver-tabs" id="updateVerTabs" hidden></div>
+      <div class="update-notes" id="updateNotes" hidden></div>
+      <div class="update-sources" id="updateSources" hidden></div>
+      <div class="update-progress" id="updateProgress" hidden>
+        <div class="update-progress-bar"><i id="updateProgressFill"></i></div>
+        <span id="updateProgressText">0%</span>
+      </div>
+      <div class="update-actions" id="updateActions"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

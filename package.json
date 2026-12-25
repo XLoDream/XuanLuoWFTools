@@ -1,0 +1,77 @@
+{
+  "name": "xuanluo-wf-tools",
+  "productName": "XuanLuo WF Tools",
+  "version": "1.0.0",
+  "description": "XuanLuo WF Tools",
+  "main": "main.js",
+  "private": true,
+  "license": "AGPL-3.0-only OR GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/XLoDream/XuanLuoWFTools.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win nsis --publish never",
+    "release": "electron-builder --win nsis --publish always"
+  },
+  "build": {
+    "appId": "com.xuanluo.wf-tools",
+    "productName": "XuanLuo WF Tools",
+    "asar": false,
+    "files": [
+      "main.js",
+      "src/**/*",
+      "preload.js",
+      "app.js",
+      "index.html",
+      "error.html",
+      "styles.css",
+      "json/**/*",
+      "assets/**/*",
+      "icon/**/*",
+      "node_modules/@wfcd/items/data/json/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon/app.ico",
+      "artifactName": "XuanLuo-WF-Tools-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "XuanLuo WF Tools"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "releaseInfo": {
+      "releaseNotesFile": "RELEASE_NOTES.md"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "XLoDream",
+        "repo": "XuanLuoWFTools",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@wfcd/items": "^1.1276.74",
+    "electron-updater": "^6.8.11",
+    "opencc-js": "^1.4.2",
+    "reflect-metadata": "^0.2.2",
+    "warframe-worldstate-data": "^3.21.3",
+    "warframe-worldstate-parser": "^5.5.17",
+    "ws": "^8.23.3"
+  }
+}
