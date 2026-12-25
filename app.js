@@ -859,6 +859,7 @@ let factionIndex = null;
 let bountyIndex = null;
 let syndicateIndex = null;
 let itemNameIndex = null;
+let itemInternalNameIndex = null;
 
 function normalizeMissionKey(s) {
   return String(s || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -881,7 +882,13 @@ function buildTermIndex() {
   bountyIndex = new Map();
   syndicateIndex = new Map();
   itemNameIndex = new Map();
+  itemInternalNameIndex = new Map();
   if (!TERMS) return;
+  for (const [id, zh] of Object.entries(TERMS.internalNames || {})) {
+    if (typeof zh !== 'string' || !zh) continue;
+    const key = String(id).trim().toLowerCase();
+    if (key && !itemInternalNameIndex.has(key)) itemInternalNameIndex.set(key, zh);
+  }
   for (const group of Object.values(TERMS)) {
     if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
     for (const [en, zh] of Object.entries(group)) {
@@ -3382,9 +3389,20 @@ function translateTraderPrimeName(name) {
   return raw;
 }
 
+// 通过物品内部资源路径（uniqueName 末段）查官方中文名，与参考站 warframe-nexus 的 localize.js 一致
+function lookupTraderInternalName(uniqueName) {
+  const text = String(uniqueName || '').trim();
+  if (!text || !itemInternalNameIndex?.size) return '';
+  const leaf = text.split('/').filter(Boolean).pop() || '';
+  const id = leaf.replace(/[^A-Za-z0-9_']/g, '').toLowerCase();
+  return id ? (itemInternalNameIndex.get(id) || '') : '';
+}
+
 function translateTraderItemName(item) {
   const raw = String(item?.item || item?.itemName || item?.name || '').trim();
   if (!raw) return '未知商品';
+  const internalZh = lookupTraderInternalName(item?.uniqueName);
+  if (internalZh) return internalZh;
   if (/[\u4e00-\u9fff]/.test(raw)) return raw;
   const lower = raw.toLowerCase();
   const wfDirect = traderNameTranslations.get(lower);
