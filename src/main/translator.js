@@ -11,8 +11,7 @@ let nameMap = null;
 
 function loadNameMap() {
   if (nameMap) return nameMap;
-  const packageDir = path.dirname(require.resolve('@wfcd/items'));
-  const jsonDir = path.join(packageDir, 'data', 'json');
+  const jsonDir = require('./catalogUpdater').catalogStatus().targetDir;
   const i18n = JSON.parse(fs.readFileSync(path.join(jsonDir, 'i18n', 'zh.json'), 'utf8'));
   nameMap = new Map();
   for (const file of ITEM_FILES) {
@@ -52,4 +51,8 @@ function translateItemNames(names) {
   return result;
 }
 
-module.exports = { translateItemNames };
+function resetNameMap() {
+  nameMap = null;
+}
+
+module.exports = { translateItemNames, resetNameMap };

@@ -6,6 +6,7 @@ const { getDataDir } = require('./constants');
 const wfm = require('./wfm');
 const iconUpdater = require('./iconUpdater');
 const catalogUpdater = require('./catalogUpdater');
+const { resetNameMap } = require('./translator');
 
 // AlecaFrame / warframe-api-helper 的 lastData.dat 使用固定 AES-128-CBC 密钥加密
 const KEY = Buffer.from([76, 69, 79, 45, 65, 76, 69, 67, 9, 69, 79, 45, 65, 76, 69, 67]);
@@ -138,6 +139,7 @@ function invalidateNameTables() {
 
 function notifyCatalogUpdated(meta) {
   invalidateNameTables();
+  try { resetNameMap(); } catch { /* ignore */ }
   try { iconDataCache.clear(); } catch { /* ignore */ }
   try { if (latestData) syncInventoryIcons(latestData); } catch { /* ignore */ }
   try {
@@ -154,11 +156,8 @@ catalogUpdater.onUpdated(notifyCatalogUpdated);
 
 let catalogCheckScheduled = false;
 
-function scheduleCatalogCheck() {
-  if (catalogCheckScheduled) return;
-  catalogCheckScheduled = true;
-  setImmediate(() => { catalogUpdater.checkCatalogUpdate().catch(() => {}); });
-}
+// 目录数据已随应用打包进 app.asar，运行时不再自动联网更新
+function scheduleCatalogCheck() {}
 
 function loadNameTables() {
   if (nameTables) return nameTables;

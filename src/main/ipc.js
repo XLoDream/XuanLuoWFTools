@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { BrowserWindow, ipcMain, session, shell } = require('electron');
-const { getDataDir } = require('./constants');
+const { getDataDir, toUnpackedPath } = require('./constants');
 const { readParsedWorldState, syncWorldState } = require('./worldState');
 const { launch } = require('./launcher');
 const { translateItemNames } = require('./translator');
@@ -417,7 +417,7 @@ function registerIpc() {
   ipcMain.handle('app:steelIncursions', async () => {
     try {
       const mod = await import(
-        pathToFileURL(path.join(__dirname, 'steel-path-incursions.mjs')).href
+        pathToFileURL(toUnpackedPath(path.join(__dirname, 'steel-path-incursions.mjs'))).href
       );
       return mod.resolveSteelPathIncursions(new Date());
     } catch (err) {

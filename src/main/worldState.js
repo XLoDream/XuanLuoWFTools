@@ -3,7 +3,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { net } = require('electron');
 const OpenCC = require('opencc-js/t2cn');
-const { WORLD_STATE_URL, getDataDir } = require('./constants');
+const { WORLD_STATE_URL, getDataDir, toUnpackedPath } = require('./constants');
 
 const toSimplified = OpenCC.Converter({ from: 't', to: 'cn' });
 const WORLD_STATE_TIMEOUT_MS = 20000;
@@ -73,7 +73,7 @@ function convertToSimplified(value) {
 async function mergeSyndicateBounties(raw, worldState) {
   try {
     const { computeBountyData } = await import(
-      pathToFileURL(path.join(__dirname, 'bounty', 'bounty.mjs')).href
+      pathToFileURL(toUnpackedPath(path.join(__dirname, 'bounty', 'bounty.mjs'))).href
     );
     const regions = computeBountyData(JSON.parse(raw));
     const missions = worldState.syndicateMissions || [];

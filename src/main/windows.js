@@ -1,9 +1,9 @@
 const path = require('path');
 const { BrowserWindow } = require('electron');
-const { ROOT_DIR } = require('./constants');
+const { ROOT_DIR, toUnpackedTarget } = require('./constants');
 
 const PRELOAD_PATH = path.join(ROOT_DIR, 'preload.js');
-const ICON_PATH = path.join(ROOT_DIR, 'icon', 'app.ico');
+const ICON_PATH = toUnpackedTarget(path.join(ROOT_DIR, 'icon', 'app.ico'));
 
 const BASE_WEB_PREFERENCES = {
   preload: PRELOAD_PATH,
