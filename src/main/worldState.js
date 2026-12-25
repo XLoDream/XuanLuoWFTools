@@ -1,10 +1,59 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { net } = require('electron');
 const OpenCC = require('opencc-js/t2cn');
 const { WORLD_STATE_URL, getDataDir } = require('./constants');
 
 const toSimplified = OpenCC.Converter({ from: 't', to: 'cn' });
+const WORLD_STATE_TIMEOUT_MS = 20000;
+const WORLD_STATE_ATTEMPTS = 3;
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// 单次下载：优先走 Electron 网络栈（沿用系统代理设置），失败后回退到 Node fetch
+async function downloadWorldStateOnce(url) {
+  if (net && typeof net.fetch === 'function') {
+    try {
+      const res = await net.fetch(url, { signal: AbortSignal.timeout(WORLD_STATE_TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      JSON.parse(text);
+      return text;
+    } catch (err) {
+      console.error('[worldState] Electron 网络请求失败，尝试备用通道：', err?.message || err);
+    }
+  }
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json, text/plain, */*',
+      'User-Agent': 'XuanLuoWFTools',
+    },
+    signal: AbortSignal.timeout(WORLD_STATE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`世界状态请求失败：HTTP ${res.status}`);
+  const text = await res.text();
+  JSON.parse(text);
+  return text;
+}
+
+async function downloadWorldState(url) {
+  let lastErr;
+  for (let attempt = 1; attempt <= WORLD_STATE_ATTEMPTS; attempt += 1) {
+    try {
+      return await downloadWorldStateOnce(url);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < WORLD_STATE_ATTEMPTS) {
+        console.error(`[worldState] 第 ${attempt} 次同步失败，稍后重试：`, err?.message || err);
+        await delay(1000 * attempt);
+      }
+    }
+  }
+  throw lastErr;
+}
 
 // 递归将对象中的字符串从繁体转为简体
 function convertToSimplified(value) {
@@ -42,10 +91,7 @@ async function mergeSyndicateBounties(raw, worldState) {
 
 // 启动时下载官方世界状态：原始 JSON 与解析结果均写入数据目录
 async function syncWorldState() {
-  const res = await fetch(WORLD_STATE_URL);
-  if (!res.ok) throw new Error(`世界状态请求失败：HTTP ${res.status}`);
-  const raw = await res.text();
-  JSON.parse(raw); // 校验是否为合法 JSON
+  const raw = await downloadWorldState(WORLD_STATE_URL);
 
   const dataDir = getDataDir();
   fs.writeFileSync(path.join(dataDir, 'worldState.json'), raw);

@@ -23,6 +23,7 @@ const TAB_DEFS = [
   { key: 'primeparts', label: 'Prime部件', en: 'Prime Parts' },
   { key: 'relics', label: '遗物', en: 'Relics' },
   { key: 'mods', label: 'MOD', en: 'Mods' },
+  { key: 'rivens', label: '紫卡', en: 'Rivens' },
   { key: 'arcanes', label: '赋能', en: 'Arcanes' },
   { key: 'misc', label: '杂项', en: 'Misc' },
   { key: 'sets', label: '套装', en: 'Sets' },
@@ -119,8 +120,8 @@ const PART_ZH = {
 // 制作材料（非 Prime 部件）
 const MATERIAL_PART = /Orokin Cell|Alloy Plate|Polymer Bundle|Nano Spores|Nitain Extract|Oxium|Credits|Rubedo|Salvage|Ferrite|Neural Sensor|Plastid|Tellurium|Argon Crystal|Morphics|Circuits|Control Module|Fieldron|Detonite Ampule|Mutagen Sample|Hyperalloy/i;
 
-// Warframe 物品精通所需经验（估算阈值，用于「已精通」筛选）
-const MASTERY_XP_THRESHOLD = 1000000;
+// Warframe 物品满级/精通所需经验（武器、战甲、伙伴等达到最高等级为 450,000 XP）
+const MASTERY_XP_THRESHOLD = 450000;
 const PRICE_CACHE_TTL = 30 * 60 * 1000;
 
 let nameTables = null;
@@ -207,6 +208,8 @@ function loadNameTables() {
           tradable: item.tradable !== false,
           masterable: item.masterable === true,
           ducats: Number(item.ducats) || 0,
+          maxRank: Number(item.fusionLimit)
+            || (Array.isArray(item.levelStats) && item.levelStats.length ? item.levelStats.length - 1 : 0),
           imageName: item.imageName || '',
         });
         const isPrime = /Prime/i.test(item?.name || '') || /Prime/i.test(zh.get(uniqueName) || '');
@@ -289,14 +292,20 @@ function resolveComponent(itemType) {
 }
 
 function resolveName(itemType) {
-  const { zh, en, catalog } = loadNameTables();
+  const { zh, en, catalog, wfmIndex } = loadNameTables();
   const comp = resolveComponent(itemType);
   if (comp) return { name: comp.name, enName: comp.enName };
-  if (zh.has(itemType)) {
-    return { name: zh.get(itemType), enName: en.get(itemType) || catalog.get(itemType)?.name || humanizeItemType(itemType) };
-  }
   const enName = en.get(itemType) || catalog.get(itemType)?.name || humanizeItemType(itemType);
-  return { name: enName, enName };
+  const directZh = zh.get(itemType);
+  if (directZh && /[\u4e00-\u9fff]/.test(directZh)) {
+    return { name: directZh, enName };
+  }
+  // WFCD 中文表缺少部分配方蓝图 / 新物品名称时，回退到 Warframe Market 中文名
+  const wfmHit = wfmIndex.get(String(enName || '').trim().toLowerCase());
+  if (wfmHit?.name && /[\u4e00-\u9fff]/.test(wfmHit.name)) {
+    return { name: wfmHit.name, enName };
+  }
+  return { name: directZh || enName, enName };
 }
 
 function resolveWfmItem(enName, name, comp) {
@@ -321,6 +330,85 @@ function classifyTab(itemType, field) {
   if (field === 'RawUpgrades' || field === 'Upgrades' || field === 'FocusUpgrades'
     || /\/Lotus\/Upgrades\/(Mods|Focus)\//i.test(itemType)) return 'mods';
   return 'misc';
+}
+
+// 裂罅 MOD 极性代码
+const RIVEN_POLARITY = {
+  AP_ATTACK: 'madurai',
+  AP_DEFENSE: 'vazarin',
+  AP_TACTIC: 'naramon',
+  AP_POWER: 'zenurik',
+  AP_PRECISE: 'unairu',
+};
+
+function isRivenItem(itemType) {
+  return /\/Mods\/Randomized\//i.test(itemType || '');
+}
+
+function inferRivenType(itemType) {
+  if (/Archgun/i.test(itemType)) return 'archgun';
+  if (/Shotgun/i.test(itemType)) return 'shotgun';
+  if (/Pistol/i.test(itemType)) return 'pistol';
+  if (/Melee/i.test(itemType)) return 'melee';
+  if (/Rifle/i.test(itemType)) return 'rifle';
+  return 'rifle';
+}
+
+// 解析裂罅 MOD：Upgrades 中的 Randomized 条目携带 UpgradeFingerprint
+function parseRiven(item) {
+  const itemType = typeof item?.ItemType === 'string' ? item.ItemType : '';
+  const { name: modName } = resolveName(itemType);
+  const count = Number.isFinite(Number(item?.ItemCount)) ? Number(item.ItemCount) : 1;
+  const id = item?.ItemId?.$oid || `${itemType}:${item?.UpgradeFingerprint || ''}`;
+  let fp = null;
+  try {
+    const raw = item?.UpgradeFingerprint;
+    fp = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch {
+    fp = null;
+  }
+  if (!fp || !fp.compat) {
+    // RawUpgrades 中的未揭示紫卡
+    return {
+      id,
+      itemType,
+      modName,
+      veiled: true,
+      count,
+      compat: '',
+      weaponName: '',
+      weaponEnName: '',
+      baseType: inferRivenType(itemType),
+      mr: 0,
+      rank: 0,
+      rerolls: 0,
+      polarity: '',
+      buffs: [],
+      curses: [],
+    };
+  }
+  const compat = String(fp.compat || '');
+  const weapon = resolveName(compat);
+  const pickAttrs = (list) => (Array.isArray(list) ? list : [])
+    .filter((entry) => entry && entry.Tag)
+    .map((entry) => ({ tag: String(entry.Tag), value: Number(entry.Value) || 0 }));
+  return {
+    id,
+    itemType,
+    modName,
+    veiled: false,
+    count,
+    compat,
+    weaponName: weapon.name || humanizeItemType(compat),
+    weaponEnName: weapon.enName || humanizeItemType(compat),
+    baseType: inferRivenType(itemType),
+    mr: Number(fp.lvlReq) || 0,
+    rank: Number(fp.lvl) || 0,
+    rerolls: Number(fp.rerolls) || 0,
+    polarity: RIVEN_POLARITY[String(fp.pol || '')] || '',
+    buffs: pickAttrs(fp.buffs),
+    curses: pickAttrs(fp.curses),
+  };
 }
 
 function mongoDateToMs(value) {
@@ -386,6 +474,7 @@ function buildRecord(field, item, category, tab) {
     itemType,
     count,
     rank,
+    maxRank: (tab === 'mods' || tab === 'arcanes') ? (Number(meta.maxRank) || 0) : 0,
     extra: extras.join(' · '),
     prime: Boolean(comp || /Prime/i.test(itemType) || /Prime/i.test(name)),
     isPart: Boolean(comp),
@@ -427,18 +516,19 @@ function buildSets(ownedByType) {
       partNeed.set(partType, (partNeed.get(partType) || 0) + (Number(comp.count) || 1));
     }
     let ducats = 0;
+    let ownedCount = 0;
     for (const partType of info.parts) {
       const resolved = resolveName(partType);
       const name = resolved.name;
       if (seenNames.has(name)) continue;
       seenNames.add(name);
       allPartTypes.push(partType);
-      if (!ownedByType.has(partType)) continue;
       const comp = components.get(partType) || {};
-      const count = ownedByType.get(partType);
+      const count = ownedByType.get(partType) || 0;
+      if (count > 0) ownedCount += 1;
       const need = partNeed.get(partType) || 1;
       const partDucats = Number(comp.ducats) || 0;
-      ducats += partDucats;
+      if (count > 0) ducats += partDucats;
       const wfmPart = resolveWfmItem(resolved.enName, name, comp);
       parts.push({
         itemType: partType,
@@ -452,7 +542,7 @@ function buildSets(ownedByType) {
         slug: wfmPart.slug,
       });
     }
-    if (!parts.length) continue;
+    if (!ownedCount) continue;
     const parentMeta = catalog.get(parentType) || {};
     const setEn = `${info.parentEn} Set`;
     const setZh = `${info.parentZh} 套装`;
@@ -467,9 +557,9 @@ function buildSets(ownedByType) {
       enName: setEn,
       itemType: parentType,
       prime: /Prime/i.test(info.parentEn) || /Prime/i.test(info.parentZh),
-      owned: parts.length,
+      owned: ownedCount,
       total: allPartTypes.length,
-      complete: canCraft && parts.length >= allPartTypes.length,
+      complete: canCraft,
       completeCopies: Number.isFinite(completeCopies) ? completeCopies : 0,
       vaulted: Boolean(info.vaulted),
       ducats,
@@ -511,10 +601,11 @@ function toggleFavorite(itemType) {
 
 function parseInventory(top, inventory, fileInfo = {}) {
   const records = [];
+  const rivens = [];
   const ownedByType = new Map();
   const categoryCounts = Object.fromEntries(CATEGORY_DEFS.map((c) => [c.key, 0]));
   const tabCounts = Object.fromEntries(TAB_DEFS
-    .filter((t) => !['all', 'sets', 'primeparts', 'tradable'].includes(t.key))
+    .filter((t) => !['all', 'sets', 'primeparts', 'tradable', 'rivens'].includes(t.key))
     .map((t) => [t.key, 0]));
 
   // XPInfo / LoreFragmentScans 记录的是精通经验与扫描进度，不是实际持有的物品
@@ -525,6 +616,10 @@ function parseInventory(top, inventory, fileInfo = {}) {
     for (const item of list) {
       const itemType = typeof item?.ItemType === 'string' ? item.ItemType : '';
       if (!itemType) continue;
+      if (isRivenItem(itemType)) {
+        rivens.push(parseRiven(item));
+        continue;
+      }
       const tab = classifyTab(itemType, field);
       const record = buildRecord(field, item, category, tab);
       if (!record) continue;
@@ -564,6 +659,16 @@ function parseInventory(top, inventory, fileInfo = {}) {
       r.setName = set.name;
       r.setComplete = set.complete;
     }
+    if (r.tab === 'relics') {
+      const info = getRelicInfo(r.itemType);
+      const rare = info.ok ? (info.rewards || []).find((x) => x.rarity === 'Rare') : null;
+      r.rareReward = rare ? {
+        name: rare.name,
+        enName: rare.enName,
+        slug: rare.slug,
+        chance: rare.chance,
+      } : null;
+    }
   }
 
   const lastSyncMs = mongoDateToMs(inventory.LastInventorySync);
@@ -593,13 +698,15 @@ function parseInventory(top, inventory, fileInfo = {}) {
     summary,
     records,
     sets,
+    rivens,
     tabs: TAB_DEFS.map((t) => ({
       ...t,
       count: t.key === 'all' ? records.length
         : t.key === 'sets' ? sets.length
-          : t.key === 'primeparts' ? records.reduce((n, r) => n + (r.prime && r.isPart && r.slug ? 1 : 0), 0)
-            : t.key === 'tradable' ? records.reduce((n, r) => n + (r.slug ? 1 : 0), 0)
-              : tabCounts[t.key],
+          : t.key === 'rivens' ? rivens.length
+            : t.key === 'primeparts' ? records.reduce((n, r) => n + (r.prime && r.isPart && r.slug ? 1 : 0), 0)
+              : t.key === 'tradable' ? records.reduce((n, r) => n + (r.slug ? 1 : 0), 0)
+                : tabCounts[t.key],
     })),
     categories: CATEGORY_DEFS.map((c) => ({ key: c.key, label: c.label, count: categoryCounts[c.key] || 0 })),
     meta: fileInfo,
@@ -801,27 +908,188 @@ function getCachedTradePrices() {
   return { ok: true, fetchedAt: cache.fetchedAt, items: cache.items };
 }
 
+let relicCatalogMap = null;
+let relicInfoCache = null;
+let catalogZhByEn = null;
+
+function loadRelicCatalog() {
+  if (relicCatalogMap) return relicCatalogMap;
+  const map = new Map();
+  try {
+    const { dir: jsonDir } = activeCatalogDir();
+    const entries = JSON.parse(fs.readFileSync(path.join(jsonDir, 'Relics.json'), 'utf8'));
+    for (const relic of entries || []) {
+      if (relic?.uniqueName) map.set(relic.uniqueName, relic);
+    }
+  } catch (err) {
+    console.error('[inventory] 加载遗物奖励表失败：', err);
+  }
+  relicCatalogMap = map;
+  return map;
+}
+
+function getRelicInfo(itemType) {
+  if (!relicInfoCache) relicInfoCache = new Map();
+  if (relicInfoCache.has(itemType)) return relicInfoCache.get(itemType);
+  const relic = loadRelicCatalog().get(itemType);
+  if (!relic) {
+    const miss = { ok: false, rewards: [] };
+    relicInfoCache.set(itemType, miss);
+    return miss;
+  }
+  const { zh, catalog, wfmIndex } = loadNameTables();
+  if (!catalogZhByEn) {
+    catalogZhByEn = new Map();
+    for (const meta of catalog.values()) {
+      if (meta.name && meta.zh && !catalogZhByEn.has(meta.name)) catalogZhByEn.set(meta.name, meta.zh);
+    }
+  }
+  const catalogByEn = catalogZhByEn;
+  const partKeys = Object.keys(PART_ZH).filter((key) => key !== 'Blueprint').sort((a, b) => b.length - a.length);
+  const localizeRewardName = (fallback, uniqueName) => {
+    const comp = uniqueName ? resolveComponent(uniqueName) : null;
+    if (comp) return comp.name;
+    const directZh = uniqueName ? zh.get(uniqueName) : '';
+    if (directZh && directZh !== 'Blueprint' && directZh !== '蓝图'
+      && !Object.prototype.hasOwnProperty.call(PART_ZH, directZh)) {
+      return directZh;
+    }
+    let core = fallback;
+    let isBlueprint = false;
+    if (/\s+Blueprint$/i.test(core)) {
+      isBlueprint = true;
+      core = core.replace(/\s+Blueprint$/i, '');
+    }
+    for (const key of partKeys) {
+      if (!core.toLowerCase().endsWith(` ${key.toLowerCase()}`)) continue;
+      const parentEn = core.slice(0, -(key.length + 1)).trim();
+      if (!parentEn) continue;
+      const parentZh = catalogByEn.get(parentEn) || parentEn;
+      const partZh = PART_ZH[key] || key;
+      return `${parentZh} ${partZh}${isBlueprint ? ' 蓝图' : ''}`;
+    }
+    return fallback;
+  };
+  // WFCD 的 rarity 字段只标注 Rare/Uncommon，普通奖励被误标为 Uncommon；
+  // 同一遗物内按掉落概率分组计数：3 个一组为铜(Common)、2 个一组为银(Uncommon)、1 个为金(Rare)
+  const chanceGroupCount = new Map();
+  for (const rw of (Array.isArray(relic.rewards) ? relic.rewards : [])) {
+    const chance = Number(rw?.chance) || 0;
+    chanceGroupCount.set(chance, (chanceGroupCount.get(chance) || 0) + 1);
+  }
+  const rewards = (Array.isArray(relic.rewards) ? relic.rewards : []).map((rw) => {
+    const it = rw?.item || {};
+    const uniqueName = it.uniqueName || '';
+    const fallback = it.name || humanizeItemType(uniqueName);
+    const resolved = uniqueName ? resolveName(uniqueName) : { name: fallback, enName: fallback };
+    const name = localizeRewardName(fallback, uniqueName) || resolved.name || fallback;
+    const enName = it.name || resolved.enName || fallback;
+    const meta = catalog.get(uniqueName) || {};
+    const slug = it.warframeMarket?.urlName
+      || wfmIndex.get(String(it.name || '').trim().toLowerCase())?.slug
+      || '';
+    const chance = Number(rw?.chance) || 0;
+    const groupSize = chanceGroupCount.get(chance) || 1;
+    const rarity = groupSize >= 3 ? 'Common' : (groupSize === 2 ? 'Uncommon' : 'Rare');
+    return {
+      uniqueName,
+      name,
+      enName,
+      rarity,
+      chance,
+      ducats: Number(meta.ducats) || 0,
+      imageName: meta.imageName || '',
+      slug,
+    };
+  });
+  const resolvedRelic = resolveName(itemType);
+  const result = {
+    ok: true,
+    itemType,
+    name: resolvedRelic.name,
+    enName: relic.name || resolvedRelic.enName,
+    vaulted: relic.vaulted === true,
+    rewards,
+  };
+  relicInfoCache.set(itemType, result);
+  return result;
+}
+
+function normalizePriceTargets(list) {
+  const map = new Map();
+  for (const raw of (Array.isArray(list) ? list : [])) {
+    if (typeof raw === 'string' && raw) {
+      if (!map.has(raw)) map.set(raw, { maxRank: 0 });
+      continue;
+    }
+    const slug = typeof raw?.slug === 'string' ? raw.slug : '';
+    if (!slug) continue;
+    const maxRank = Math.max(0, Number(raw?.maxRank) || 0);
+    const prev = map.get(slug);
+    if (!prev || maxRank > prev.maxRank) map.set(slug, { maxRank });
+  }
+  return map;
+}
+
+function summarizeSellList(list) {
+  const sell = (list || []).filter((o) => o?.type === 'sell' && o.visible !== false && Number(o.platinum) > 0);
+  const online = sell.filter((o) => o.user?.status !== 'offline');
+  const pool = online.length ? online : sell;
+  const prices = pool.map((o) => Number(o.platinum)).filter((n) => Number.isFinite(n) && n > 0);
+  return { minSell: prices.length ? Math.min(...prices) : 0, listings: pool.length };
+}
+
+function summarizeRankedOrders(orders, maxRank) {
+  const sell = (Array.isArray(orders) ? orders : [])
+    .filter((o) => o?.type === 'sell' && o.visible !== false && Number(o.platinum) > 0);
+  const summarizeRank = (rank) => {
+    const list = sell.filter((o) => (Number(o.rank) || 0) === rank);
+    const online = list.filter((o) => o.user?.status !== 'offline');
+    const pool = online.length ? online : list;
+    const prices = pool.map((o) => Number(o.platinum)).filter((n) => Number.isFinite(n) && n > 0);
+    return { minSell: prices.length ? Math.min(...prices) : 0, listings: pool.length };
+  };
+  const zero = summarizeRank(0);
+  const max = summarizeRank(maxRank);
+  const values = [zero.minSell, max.minSell].filter((n) => n > 0);
+  return {
+    minSell: values.length ? Math.min(...values) : 0,
+    listings: zero.listings + max.listings,
+    maxRank,
+    rankPrices: { '0': zero, [String(maxRank)]: max },
+  };
+}
+
 // 每取到一个 slug 就推送进度，前端「获取几个显示几个」；全部请求经 wfm.js 全局限流（≤2 次/秒）
 async function fetchTradePrices(slugs = [], force = false, event = null) {
-  const list = [...new Set((Array.isArray(slugs) ? slugs : []).filter((s) => typeof s === 'string' && s))];
+  const targets = normalizePriceTargets(slugs);
+  const list = [...targets.keys()];
   const cache = readPriceCache();
   const now = Date.now();
-  const stale = (entry) => !entry || (now - (entry.updatedAt || 0) > PRICE_CACHE_TTL);
-  const missing = force ? list : list.filter((slug) => stale(cache.items[slug]));
+  const stale = (slug) => {
+    const entry = cache.items[slug];
+    if (!entry || (now - (entry.updatedAt || 0) > PRICE_CACHE_TTL)) return true;
+    const maxRank = targets.get(slug)?.maxRank || 0;
+    if (maxRank > 0) {
+      const rp = entry.rankPrices;
+      return !rp || !rp['0'] || !rp[String(maxRank)] || Number(entry.maxRank) !== maxRank;
+    }
+    return false;
+  };
+  const missing = force ? list : list.filter((slug) => stale(slug));
   let fetched = 0;
   let failed = 0;
   for (const slug of missing) {
     try {
-      const orders = await wfm.getTopOrders(slug);
-      const sell = (orders?.sell || []).filter((o) => o?.type === 'sell' && o.visible !== false && Number(o.platinum) > 0);
-      const online = sell.filter((o) => o.user?.status !== 'offline');
-      const pool = online.length ? online : sell;
-      const prices = pool.map((o) => Number(o.platinum)).filter((n) => Number.isFinite(n) && n > 0);
-      const entry = {
-        minSell: prices.length ? Math.min(...prices) : 0,
-        listings: online.length,
-        updatedAt: Date.now(),
-      };
+      const maxRank = targets.get(slug)?.maxRank || 0;
+      let entry;
+      if (maxRank > 0) {
+        const orders = await wfm.getItemOrders(slug);
+        entry = { ...summarizeRankedOrders(orders, maxRank), updatedAt: Date.now() };
+      } else {
+        const orders = await wfm.getTopOrders(slug);
+        entry = { ...summarizeSellList(orders?.sell), updatedAt: Date.now() };
+      }
       cache.items[slug] = entry;
       fetched += 1;
       if (event?.sender && !event.sender.isDestroyed()) {
@@ -846,6 +1114,7 @@ module.exports = {
   syncInventoryIcons,
   getCachedTradePrices,
   fetchTradePrices,
+  getRelicInfo,
   scheduleCatalogCheck,
   catalogStatus: catalogUpdater.catalogStatus,
   checkCatalogUpdate: catalogUpdater.checkCatalogUpdate,

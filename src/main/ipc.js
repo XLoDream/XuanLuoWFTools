@@ -6,7 +6,7 @@ const { getDataDir } = require('./constants');
 const { readParsedWorldState, syncWorldState } = require('./worldState');
 const { launch } = require('./launcher');
 const { translateItemNames } = require('./translator');
-const { inventoryStatus, loadInventory, refreshInventory, toggleFavorite, inventoryIcon, syncInventoryIcons, getCachedTradePrices, fetchTradePrices, catalogStatus, checkCatalogUpdate } = require('./inventory');
+const { inventoryStatus, loadInventory, refreshInventory, toggleFavorite, inventoryIcon, syncInventoryIcons, getCachedTradePrices, fetchTradePrices, catalogStatus, checkCatalogUpdate, getRelicInfo } = require('./inventory');
 const iconUpdater = require('./iconUpdater');
 const wfm = require('./wfm');
 
@@ -441,6 +441,7 @@ function registerIpc() {
   ipcMain.handle('inventory:updateIcons', (_e, force) => syncInventoryIcons(null, { force: Boolean(force) }));
   ipcMain.handle('inventory:priceCache', () => getCachedTradePrices());
   ipcMain.handle('inventory:prices', (e, slugs, force) => fetchTradePrices(slugs, Boolean(force), e));
+  ipcMain.handle('inventory:relicInfo', (_e, itemType) => getRelicInfo(itemType));
   ipcMain.handle('inventory:catalogStatus', () => catalogStatus());
   ipcMain.handle('inventory:checkCatalog', (_e, force) => checkCatalogUpdate({ force: Boolean(force) }));
 
@@ -450,12 +451,18 @@ function registerIpc() {
   ipcMain.handle('wfm:itemOrders', (_e, slug, options) => wfm.getItemOrders(slug, options));
   ipcMain.handle('wfm:recentOrders', (_e, options) => wfm.getRecentOrders(options));
   ipcMain.handle('wfm:myOrders', (_e, token, options) => wfm.getMyOrders(token, options));
+  ipcMain.handle('wfm:myAuctions', (_e, token, options) => wfm.getMyAuctions(token, options));
+  ipcMain.handle('wfm:updateAuction', (_e, id, data, token, options) => wfm.updateAuction(id, data, token, options));
+  ipcMain.handle('wfm:closeAuction', (_e, id, token, options) => wfm.closeAuction(id, token, options));
   ipcMain.handle('wfm:createOrder', (_e, data, token, options) => wfm.createOrder(data, token, options));
   ipcMain.handle('wfm:updateOrder', (_e, id, patch, token, options) => wfm.updateOrder(id, patch, token, options));
   ipcMain.handle('wfm:deleteOrder', (_e, id, token, options) => wfm.deleteOrder(id, token, options));
   ipcMain.handle('wfm:closeOrder', (_e, id, quantity, token, options) => wfm.closeOrder(id, quantity, token, options));
   ipcMain.handle('wfm:rivenMarket', (_e, options) => wfm.getRivenMarket(options));
   ipcMain.handle('wfm:rivenAuctionSearch', (_e, options) => wfm.searchRivenAuctions(options));
+  ipcMain.handle('wfm:createRivenAuction', (_e, data, token, options) => wfm.createRivenAuction(data, token, options));
+  ipcMain.handle('wfm:lichMarket', (_e, kind) => wfm.getLichMarket(kind));
+  ipcMain.handle('wfm:lichAuctionSearch', (_e, options) => wfm.searchLichAuctions(options));
   ipcMain.handle('wfm:me', (_e, token) => wfm.getMe(token));
   ipcMain.handle('wfm:image', (_e, src) => wfm.getImage(src));
   ipcMain.handle('wfm:login', () => openWfmLoginWindow());

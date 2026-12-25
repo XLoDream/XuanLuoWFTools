@@ -3,7 +3,7 @@ document.getElementById('btnMin').addEventListener('click', () => window.winCtl?
 document.getElementById('btnClose').addEventListener('click', () => window.winCtl?.close());
 
 // ---------- 顶部导航 ----------
-const NAV_TITLE = { home: 'Warframe状态', followed: '关注', arbitration: '仲裁', wm: 'WM', voidTrader: '虚空商人', vaultTrader: 'Vault宝库', calendar: '日历', inventory: '我的库存', tools: '工具箱', settings: '设置' };
+const NAV_TITLE = { home: 'Warframe状态', followed: '关注', arbitration: '仲裁', wm: 'WM', voidTrader: '虚空商人', vaultTrader: 'Vault宝库', calendar: '日历', inventory: '我的库存', assistant: '库存经营助手', tools: '工具箱', settings: '设置' };
 const navItems = [...document.querySelectorAll('.nav-item')];
 const indicator = document.getElementById('navIndicator');
 const sbTitle = document.getElementById('sbTitle');
@@ -34,7 +34,8 @@ function switchView(view) {
   document.querySelector('.body').classList.toggle(
     'no-sidebar',
     view === 'home' || view === 'category' || view === 'followed' || view === 'arbitration'
-      || view === 'voidTrader' || view === 'vaultTrader' || view === 'calendar' || view === 'inventory',
+      || view === 'voidTrader' || view === 'vaultTrader' || view === 'calendar' || view === 'inventory'
+      || view === 'assistant',
   );
   const homeSubnavEl = document.getElementById('homeSubnav');
   if (homeSubnavEl) {
@@ -62,6 +63,10 @@ function switchView(view) {
   if (view === 'vaultTrader') loadVaultTrader();
   if (view === 'calendar') loadCalendar();
   if (view === 'inventory') loadInventoryPage();
+  if (view === 'assistant') {
+    loadInventoryPage();
+    renderInvAssistant();
+  }
   if (view === 'wm') openWmPage(wmCurrentPage);
   if (view === 'tools') openToolRivenValues();
 
@@ -4423,24 +4428,71 @@ let wfmRivenFilter = {
   type: 'all',
   positives: [],
   negative: 'any',
+  negMode: 'all',
   polarity: 'all',
   trade: 'all',
   status: 'all',
   sort: 'price_desc',
   minPrice: '',
   maxPrice: '',
+  minRerolls: '',
+  maxRerolls: '',
 };
 
+// 赤毒玄骸 / 帕尔沃斯姐妹拍卖
+let wfmLichKind = 'lich';
+let wfmLichMarket = { lich: null, sister: null };
+let wfmLichMarketLoading = {};
+let wfmLichAuctionCache = new Map(); // `${kind}:${slug}` -> auctions[]
+let wfmLichSelectedSlug = '';
+let wfmLichAuctions = [];
+let wfmLichSearching = false;
+let wfmLichShown = 60;
+let wfmLichFilter = {
+  query: '',
+  element: 'all',
+  ephemera: 'all',
+  quirk: 'all',
+  status: 'all',
+  sort: 'price_asc',
+  minPrice: '',
+  maxPrice: '',
+};
+
+const WFM_LICH_ELEMENT_ZH = {
+  impact: '冲击',
+  puncture: '穿刺',
+  slash: '切割',
+  cold: '冰冻',
+  heat: '火焰',
+  electricity: '电击',
+  toxin: '毒素',
+  magnetic: '磁力',
+  radiation: '辐射',
+  viral: '病毒',
+  gas: '毒气',
+  corrosive: '腐蚀',
+  blast: '爆炸',
+};
+const WFM_LICH_ELEMENTS = ['impact', 'cold', 'heat', 'electricity', 'toxin', 'magnetic', 'radiation'];
+
 let wfmMyRaw = [];
+let wfmMyAuctions = [];
 let wfmMyLoaded = false;
 let wfmMyLoading = false;
 let wfmMyError = '';
+let wfmMyAuctionError = '';
+let wfmAuctionEditTarget = null;
+let wfmAuctionEditType = 'riven';
+let wfmAuctionEditVisibleState = true;
+let wfmAuctionCloseTarget = null;
 let wfmMyFilter = 'all';
 let wfmCreateItem = null;
 let wfmCreateType = 'sell';
 let wfmCreateVisible = true;
 let wfmCreateItemOrders = [];
 let wfmCreateOrderFetchSeq = 0;
+let wfmCreateOpenSeq = 0;
 let wfmCreatePriceHint = '';
 let wfmEditOrder = null;
 let wfmCloseOrderTarget = null;
@@ -5168,7 +5220,7 @@ function createWfmTableCell(content, className) {
   return cell;
 }
 
-function createWfmItemLinkCell(item, fallback) {
+function createWfmItemLinkCell(item, fallback, order) {
   const wrap = document.createElement('div');
   wrap.className = 'wm-table-item';
   const name = document.createElement('button');
@@ -5178,6 +5230,15 @@ function createWfmItemLinkCell(item, fallback) {
   if (item?.slug) name.dataset.slug = item.slug;
   else name.disabled = true;
   wrap.appendChild(name);
+  if (order && order.rank !== undefined && order.rank !== null && Number.isFinite(Number(order.rank))) {
+    const rank = document.createElement('span');
+    rank.className = 'wm-table-sub';
+    const rankValue = Number(order.rank);
+    const maxRank = item?.maxRank !== null && item?.maxRank !== undefined ? Number(item.maxRank) : null;
+    rank.textContent = maxRank ? `等级 ${rankValue}/${maxRank}` : `等级 ${rankValue}`;
+    rank.title = maxRank ? `MOD 等级 ${rankValue} / ${maxRank}` : `MOD 等级 ${rankValue}`;
+    wrap.appendChild(rank);
+  }
   return wrap;
 }
 
@@ -5240,7 +5301,7 @@ function renderWfmRecent() {
     const item = wfmFindItemByOrder(order);
     const row = createWfmTableRow();
     row.appendChild(createWfmTableCell(createWfmTypeBadge(order.type)));
-    row.appendChild(createWfmTableCell(createWfmItemLinkCell(item, order.itemId), 'wm-item-cell'));
+    row.appendChild(createWfmTableCell(createWfmItemLinkCell(item, order.itemId, order), 'wm-item-cell'));
     row.appendChild(createWfmTableCell(`${wfmFormatPlatinum(order.platinum)} 白金`, 'wm-price-cell'));
     row.appendChild(createWfmTableCell(`×${order.quantity ?? 1}`));
     const userName = document.createElement('span');
@@ -5501,6 +5562,10 @@ function filterWfmRivenAuctionsForWeapon(slug) {
   const maxRaw = String(f.maxPrice ?? '').trim();
   const minPrice = minRaw === '' ? null : Number(minRaw);
   const maxPrice = maxRaw === '' ? null : Number(maxRaw);
+  const minRerollsRaw = String(f.minRerolls ?? '').trim();
+  const maxRerollsRaw = String(f.maxRerolls ?? '').trim();
+  const minRerolls = minRerollsRaw === '' ? null : Number(minRerollsRaw);
+  const maxRerolls = maxRerollsRaw === '' ? null : Number(maxRerollsRaw);
   const positives = Array.isArray(f.positives) ? f.positives : [];
   return wfmRivenAuctions
     .filter((auction) => {
@@ -5523,6 +5588,11 @@ function filterWfmRivenAuctionsForWeapon(slug) {
       if (f.polarity && f.polarity !== 'all') {
         if ((item.polarity || 'none') !== f.polarity) return false;
       }
+      // 循环次数筛选
+      const rerollsNum = Number(item.re_rolls);
+      const rerolls = Number.isFinite(rerollsNum) ? rerollsNum : 0;
+      if (minRerolls !== null && Number.isFinite(minRerolls) && rerolls < minRerolls) return false;
+      if (maxRerolls !== null && Number.isFinite(maxRerolls) && rerolls > maxRerolls) return false;
       // 正面词条筛选（必须全部包含）
       const attributes = Array.isArray(item.attributes) ? item.attributes : [];
       if (positives.length) {
@@ -5537,6 +5607,11 @@ function filterWfmRivenAuctionsForWeapon(slug) {
           (attr) => attr?.url_name === f.negative && !isPositiveRivenAttr(attr),
         );
         if (!hasNegative) return false;
+      }
+      if (f.negMode === 'has' || f.negMode === 'none') {
+        const hasAnyNegative = attributes.some((attr) => !isPositiveRivenAttr(attr));
+        if (f.negMode === 'has' && !hasAnyNegative) return false;
+        if (f.negMode === 'none' && hasAnyNegative) return false;
       }
       const price = getWfmRivenPrice(auction);
       if (minPrice !== null && Number.isFinite(minPrice) && price < minPrice) return false;
@@ -5674,14 +5749,282 @@ function createWfmRivenRow(auction) {
   openBtn.type = 'button';
   openBtn.className = 'wm-copy-btn';
   openBtn.textContent = '查看';
-  openBtn.addEventListener('click', () => {
-    window.api?.openExternal?.(`https://warframe.market/zh-hans/auction/${encodeURIComponent(auction.id)}`);
-  });
+  openBtn.addEventListener('click', () => openWfmRivenDetail(auction));
   actionsCell.appendChild(copyBtn);
   actionsCell.appendChild(openBtn);
   row.appendChild(actionsCell);
 
   return row;
+}
+
+// ---------- 裂罅市场：价格统计 ----------
+function wfmRivenPriceSummary(prices) {
+  const list = prices.filter((price) => Number.isFinite(price) && price > 0).sort((a, b) => a - b);
+  if (!list.length) return null;
+  const mid = Math.floor(list.length / 2);
+  const median = list.length % 2 ? list[mid] : Math.round((list[mid - 1] + list[mid]) / 2);
+  const avg = Math.round(list.reduce((sum, price) => sum + price, 0) / list.length);
+  return { count: list.length, min: list[0], median, avg };
+}
+
+function wfmRivenComboLabel(item) {
+  const attributes = Array.isArray(item?.attributes) ? item.attributes : [];
+  const pos = [];
+  const neg = [];
+  attributes.forEach((attr) => {
+    const name = getWfmRivenAttrName(attr?.url_name);
+    if (isPositiveRivenAttr(attr)) pos.push(name);
+    else neg.push(name);
+  });
+  if (!pos.length && !neg.length) return '';
+  const posText = pos.length ? pos.join(' + ') : '无正面';
+  return neg.length ? `${posText}（负：${neg.join(' + ')}）` : posText;
+}
+
+function buildWfmRivenStats(list) {
+  const wrap = document.createElement('div');
+  wrap.className = 'wm-riven-stats';
+  const stat = wfmRivenPriceSummary(list.map(getWfmRivenPrice));
+  if (!stat) return wrap;
+
+  const grid = document.createElement('div');
+  grid.className = 'wm-riven-stat-grid';
+  [
+    ['在售数量', `${stat.count} 条`, ''],
+    ['最低价', `${wfmFormatPlatinum(stat.min)} 白金`, 'highlight'],
+    ['中位价', `${wfmFormatPlatinum(stat.median)} 白金`, 'highlight'],
+    ['均价', `${wfmFormatPlatinum(stat.avg)} 白金`, ''],
+  ].forEach(([label, value, cls]) => {
+    const box = document.createElement('div');
+    box.className = `wm-riven-stat-box ${cls}`.trim();
+    const span = document.createElement('span');
+    span.textContent = label;
+    const b = document.createElement('b');
+    b.textContent = value;
+    box.append(span, b);
+    grid.appendChild(box);
+  });
+  wrap.appendChild(grid);
+
+  const activeList = list.filter((auction) => {
+    const status = auction?.owner?.status || 'offline';
+    return status === 'online' || status === 'ingame';
+  });
+  const activeStat = wfmRivenPriceSummary(activeList.map(getWfmRivenPrice));
+  if (activeStat) {
+    const note = document.createElement('div');
+    note.className = 'wm-riven-stat-note';
+    note.textContent = `在线卖家：最低 ${wfmFormatPlatinum(activeStat.min)} · 中位 ${wfmFormatPlatinum(activeStat.median)} 白金（${activeStat.count} 条）`;
+    wrap.appendChild(note);
+  }
+
+  const groups = new Map();
+  list.forEach((auction) => {
+    const label = wfmRivenComboLabel(auction?.item);
+    const price = getWfmRivenPrice(auction);
+    if (!label || !Number.isFinite(price) || price <= 0) return;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(price);
+  });
+  const topGroups = [...groups.entries()]
+    .map(([label, prices]) => ({ label, stat: wfmRivenPriceSummary(prices) }))
+    .filter((group) => group.stat)
+    .sort((a, b) => b.stat.count - a.stat.count || a.stat.median - b.stat.median)
+    .slice(0, 4);
+  if (topGroups.length) {
+    const combos = document.createElement('div');
+    combos.className = 'wm-riven-combos';
+    topGroups.forEach((group) => {
+      const line = document.createElement('div');
+      line.className = 'wm-riven-combo-line';
+      const label = document.createElement('b');
+      label.textContent = group.label;
+      label.title = group.label;
+      const value = document.createElement('span');
+      value.textContent = `中位 ${wfmFormatPlatinum(group.stat.median)} 白金 · ${group.stat.count} 条`;
+      line.append(label, value);
+      combos.appendChild(line);
+    });
+    wrap.appendChild(combos);
+  }
+  return wrap;
+}
+
+// ---------- 裂罅市场：拍卖详情弹窗 ----------
+function closeWfmRivenDetail() {
+  document.getElementById('wfmRivenDetailModal')?.classList.remove('open');
+}
+
+function createWfmRivenDetailCell(label, value) {
+  const cell = document.createElement('div');
+  cell.className = 'wm-riven-detail-cell';
+  const span = document.createElement('span');
+  span.textContent = label;
+  const b = document.createElement('b');
+  b.textContent = value ?? '—';
+  b.title = b.textContent;
+  cell.append(span, b);
+  return cell;
+}
+
+function openWfmRivenDetail(auction) {
+  const modal = document.getElementById('wfmRivenDetailModal');
+  const titleEl = document.getElementById('wfmRivenDetailTitle');
+  const body = document.getElementById('wfmRivenDetailBody');
+  if (!modal || !body || !auction) return;
+  const item = auction.item || {};
+  const owner = auction.owner || {};
+  const weapon = wfmRivenWeaponMap.get(item.weapon_url_name);
+  const weaponName = weapon?.name || item.weapon_url_name || '未知武器';
+  const price = getWfmRivenPrice(auction);
+  if (titleEl) titleEl.textContent = `${weaponName} · ${item.name || '裂罅 Mod'}`;
+  body.textContent = '';
+
+  const hero = document.createElement('div');
+  hero.className = 'wm-riven-detail-hero';
+  const priceWrap = document.createElement('div');
+  priceWrap.className = 'wm-riven-detail-price';
+  const priceB = document.createElement('b');
+  priceB.textContent = wfmFormatPlatinum(price);
+  const priceUnit = document.createElement('i');
+  priceUnit.textContent = '白金';
+  priceB.appendChild(priceUnit);
+  priceWrap.appendChild(priceB);
+  const tags = document.createElement('div');
+  tags.className = 'wm-riven-detail-tags';
+  const tradeTag = document.createElement('span');
+  tradeTag.className = `riven-trade-tag ${auction.is_direct_sell ? 'direct' : 'auction'}`;
+  tradeTag.textContent = auction.is_direct_sell ? '直售' : '拍卖';
+  tags.appendChild(tradeTag);
+  const startPrice = Number(auction.starting_price);
+  if (!auction.is_direct_sell && Number.isFinite(startPrice) && startPrice !== price) {
+    const start = document.createElement('span');
+    start.className = 'wm-riven-start';
+    start.textContent = `起标 ${wfmFormatPlatinum(startPrice)} 白金`;
+    tags.appendChild(start);
+  }
+  const topBid = Number(auction.top_bid);
+  if (Number.isFinite(topBid) && topBid > 0) {
+    const bid = document.createElement('span');
+    bid.className = 'wm-riven-start';
+    bid.textContent = `最高出价 ${wfmFormatPlatinum(topBid)} 白金`;
+    tags.appendChild(bid);
+  }
+  hero.append(priceWrap, tags);
+  body.appendChild(hero);
+
+  const attrSection = document.createElement('div');
+  attrSection.className = 'wm-riven-detail-section';
+  const attrLabel = document.createElement('div');
+  attrLabel.className = 'wm-riven-detail-label';
+  attrLabel.textContent = `词条（${weapon?.disposition !== null && weapon?.disposition !== undefined ? `倾向 ${weapon.disposition}` : weaponName}）`;
+  attrSection.appendChild(attrLabel);
+  const attrList = document.createElement('div');
+  attrList.className = 'wm-riven-detail-attrs';
+  const attributes = Array.isArray(item.attributes) ? item.attributes : [];
+  const rivenType = weapon?.group === 'archgun' ? 'archgun' : (weapon?.rivenType || '');
+  const modRank = Number.isFinite(Number(item.mod_rank)) ? Number(item.mod_rank) : 0;
+  const buffs = attributes.filter((attr) => attr?.positive !== false).length;
+  const curses = attributes.filter((attr) => attr?.positive === false).length;
+  if (!attributes.length) {
+    const empty = document.createElement('span');
+    empty.className = 'wm-riven-attr-empty';
+    empty.textContent = '无词条';
+    attrList.appendChild(empty);
+  } else {
+    attributes.forEach((attr) => {
+      const isNeg = attr?.positive === false || Number(attr?.value) < 0;
+      const line = document.createElement('span');
+      line.className = `wm-riven-attr ${isNeg ? 'neg' : 'pos'}`;
+      const text = document.createElement('span');
+      text.className = 'wm-riven-attr-text';
+      text.textContent = wfmFormatRivenAttribute(attr);
+      line.appendChild(text);
+      const hint = wfmRivenAttrAvgHint(attr, rivenType, modRank, buffs, curses);
+      if (hint) {
+        const tag = document.createElement('em');
+        tag.className = `wm-riven-attr-hint ${hint.dir}`;
+        tag.textContent = hint.label;
+        tag.title = hint.title;
+        line.appendChild(tag);
+      }
+      attrList.appendChild(line);
+    });
+  }
+  attrSection.appendChild(attrList);
+  body.appendChild(attrSection);
+
+  const grid = document.createElement('div');
+  grid.className = 'wm-riven-detail-grid';
+  const polarityLabel = item.polarity
+    ? (WFM_RIVEN_POLARITY_ZH[item.polarity] || item.polarity)
+    : '无极性';
+  grid.appendChild(createWfmRivenDetailCell('段位要求', item.mastery_level !== undefined && item.mastery_level !== null ? `段位 ${item.mastery_level}` : '—'));
+  grid.appendChild(createWfmRivenDetailCell('Mod 等级', `等级 ${item.mod_rank ?? 0}`));
+  grid.appendChild(createWfmRivenDetailCell('循环次数', `${item.re_rolls ?? 0} 次`));
+  grid.appendChild(createWfmRivenDetailCell('极性', polarityLabel));
+  grid.appendChild(createWfmRivenDetailCell('武器类型', weapon?.group === 'archgun' ? '曲翼枪械' : (WFM_RIVEN_TYPE_ZH[weapon?.rivenType] || weapon?.rivenType || '—')));
+  grid.appendChild(createWfmRivenDetailCell('发布时间', wfmFormatTime(auction.created)));
+  body.appendChild(grid);
+
+  const sellerSection = document.createElement('div');
+  sellerSection.className = 'wm-riven-detail-section';
+  const sellerLabel = document.createElement('div');
+  sellerLabel.className = 'wm-riven-detail-label';
+  sellerLabel.textContent = '卖家';
+  const sellerRow = document.createElement('div');
+  sellerRow.className = 'wm-riven-detail-seller';
+  sellerRow.appendChild(createWfmStatusBadge(owner.status));
+  const sellerName = document.createElement('span');
+  sellerName.className = 'wm-riven-detail-seller-name';
+  sellerName.textContent = owner.ingame_name || owner.slug || '未知玩家';
+  sellerRow.appendChild(sellerName);
+  const sellerMeta = [];
+  if (owner.reputation !== undefined && owner.reputation !== null) sellerMeta.push(`声望 ${owner.reputation}`);
+  if (owner.platform) sellerMeta.push(`平台 ${String(owner.platform).toUpperCase()}`);
+  if (owner.crossplay) sellerMeta.push('跨平台');
+  if (sellerMeta.length) {
+    const meta = document.createElement('span');
+    meta.className = 'wm-riven-detail-seller-meta';
+    meta.textContent = sellerMeta.join(' · ');
+    sellerRow.appendChild(meta);
+  }
+  sellerSection.append(sellerLabel, sellerRow);
+  body.appendChild(sellerSection);
+
+  const noteText = String(auction.note || '').replace(/<[^>]+>/g, '').trim();
+  if (noteText) {
+    const note = document.createElement('div');
+    note.className = 'wm-riven-detail-note';
+    note.textContent = `卖家留言：${noteText}`;
+    body.appendChild(note);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'wm-form-actions wm-create-actions';
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'btn-sm';
+  copyBtn.textContent = '复制私聊';
+  const attrSummary = attributes.map((attr) => wfmFormatRivenAttribute(attr)).join(' ');
+  const whisper = `/w ${owner.ingame_name || owner.slug || ''} Hi! I want to buy your ${weaponName} ${item.name || ''} riven (${attrSummary}) for ${price}p`;
+  copyBtn.addEventListener('click', () => copyWfmText(whisper));
+  const webBtn = document.createElement('button');
+  webBtn.type = 'button';
+  webBtn.className = 'btn-sm';
+  webBtn.textContent = '在官网打开';
+  webBtn.addEventListener('click', () => {
+    window.api?.openExternal?.(`https://warframe.market/zh-hans/auction/${encodeURIComponent(auction.id)}`);
+  });
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'btn-sm primary';
+  closeBtn.textContent = '关闭';
+  closeBtn.addEventListener('click', closeWfmRivenDetail);
+  actions.append(copyBtn, webBtn, closeBtn);
+  body.appendChild(actions);
+
+  modal.classList.add('open');
 }
 
 function renderWfmRivenOrderPanel(slug) {
@@ -5718,6 +6061,8 @@ function renderWfmRivenOrderPanel(slug) {
     panel.appendChild(wfmEmptyBlock('没有该武器的裂罅拍卖', '可尝试调整卖家状态筛选，或前往官方市场查看更多'));
     return;
   }
+
+  panel.appendChild(buildWfmRivenStats(list));
 
   const head = document.createElement('div');
   head.className = 'wm-riven-row wm-riven-head';
@@ -5907,15 +6252,21 @@ function renderWfmRivenFilterUi() {
     if (el && el.value !== String(value)) el.value = String(value);
   };
   setSelect('wfmRivenPolarity', f.polarity);
+  setSelect('wfmRivenSort', f.sort);
   const setInput = (id, value) => {
     const el = document.getElementById(id);
     if (el && document.activeElement !== el && el.value !== String(value)) el.value = String(value);
   };
   setInput('wfmRivenMinPrice', f.minPrice);
   setInput('wfmRivenMaxPrice', f.maxPrice);
+  setInput('wfmRivenMinRerolls', f.minRerolls);
+  setInput('wfmRivenMaxRerolls', f.maxRerolls);
   // 同步状态按钮高亮
   document.querySelectorAll('#wfmRivenStatus .wm-seg-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.value === f.status);
+  });
+  document.querySelectorAll('#wfmRivenNegMode .wm-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.value === (f.negMode || 'all'));
   });
 }
 
@@ -5974,11 +6325,15 @@ function openWfmRivenPopover(kind) {
 function resetWfmRivenFilter() {
   wfmRivenFilter.positives = [];
   wfmRivenFilter.negative = 'any';
+  wfmRivenFilter.negMode = 'all';
   wfmRivenFilter.polarity = 'all';
   wfmRivenFilter.status = 'all';
   wfmRivenFilter.trade = 'all';
+  wfmRivenFilter.sort = 'price_desc';
   wfmRivenFilter.minPrice = '';
   wfmRivenFilter.maxPrice = '';
+  wfmRivenFilter.minRerolls = '';
+  wfmRivenFilter.maxRerolls = '';
   wfmRivenPosQuery = '';
   const posSearch = document.getElementById('wfmRivenPosSearch');
   if (posSearch) posSearch.value = '';
@@ -6088,7 +6443,532 @@ async function loadWfmRiven(force = false) {
     wfmRivenLoading = false;
     renderWfmRiven();
     renderWfmRivenFilterUi();
+    if (invState.tab === 'rivens' && document.getElementById('view-inventory')?.classList.contains('active')) {
+      renderInvList();
+    }
   }
+}
+
+// ---------- 赤毒玄骸 / 帕尔沃斯姐妹市场 ----------
+let wfmLichPriceTimer = null;
+
+function wfmLichKindLabel(kind) {
+  return kind === 'sister' ? '帕尔沃斯姐妹' : '赤毒玄骸';
+}
+
+function wfmLichElementLabel(element) {
+  return WFM_LICH_ELEMENT_ZH[element] || element || '未知元素';
+}
+
+function wfmLichMarketData(kind = wfmLichKind) {
+  return wfmLichMarket[kind] || { weapons: [], ephemeras: [], quirks: [] };
+}
+
+function wfmLichFindWeapon(kind, slug) {
+  return wfmLichMarketData(kind).weapons.find((weapon) => weapon.slug === slug) || null;
+}
+
+function wfmLichWeaponName(kind, slug) {
+  const weapon = wfmLichFindWeapon(kind, slug);
+  return weapon?.name || slug || '未知武器';
+}
+
+function wfmLichQuirkName(kind, slug) {
+  if (!slug || slug === 'none') return '无';
+  const quirk = wfmLichMarketData(kind).quirks.find((item) => item.slug === slug);
+  return quirk?.name || slug;
+}
+
+function wfmLichEphemeraName(kind, item) {
+  if (!item?.having_ephemera) return '';
+  if (kind === 'lich') {
+    const ephemera = wfmLichMarketData(kind).ephemeras.find(
+      (entry) => entry.element && entry.element === item.element,
+    );
+    if (ephemera?.name) return ephemera.name;
+  }
+  return '带幻纹';
+}
+
+function renderWfmLichNotice(text, isError = false) {
+  const notice = document.getElementById('wfmLichNotice');
+  if (!notice) return;
+  if (!text) {
+    notice.hidden = true;
+    notice.textContent = '';
+    notice.classList.remove('error');
+    return;
+  }
+  notice.hidden = false;
+  notice.textContent = text;
+  notice.classList.toggle('error', isError);
+}
+
+function renderWfmLichWeaponList() {
+  const listEl = document.getElementById('wfmLichWeaponList');
+  const countEl = document.getElementById('wfmLichWeaponCount');
+  if (!listEl) return;
+  listEl.textContent = '';
+  const data = wfmLichMarket[wfmLichKind];
+  if (!data) {
+    listEl.appendChild(wfmEmptyMini(wfmLichMarketLoading[wfmLichKind] ? '武器列表加载中…' : '暂无武器数据'));
+    if (countEl) countEl.textContent = '';
+    return;
+  }
+  const q = String(wfmLichFilter.query || '').trim().toLowerCase();
+  const matches = data.weapons.filter((weapon) => {
+    if (!q) return true;
+    return `${weapon.name || ''} ${weapon.nameEn || ''} ${weapon.slug || ''}`.toLowerCase().includes(q);
+  });
+  if (countEl) countEl.textContent = `${matches.length} 把`;
+  if (!matches.length) {
+    listEl.appendChild(wfmEmptyMini('没有匹配的武器'));
+    return;
+  }
+  matches.forEach((weapon) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `wm-item-row${weapon.slug === wfmLichSelectedSlug ? ' active' : ''}`;
+    const info = document.createElement('div');
+    info.className = 'wm-item-info';
+    const name = document.createElement('b');
+    name.textContent = weapon.name || weapon.slug;
+    const sub = document.createElement('span');
+    sub.textContent = [weapon.nameEn, weapon.slug].filter(Boolean).join(' · ');
+    info.append(name, sub);
+    btn.appendChild(info);
+    if (weapon.reqMasteryRank !== null && weapon.reqMasteryRank !== undefined) {
+      const meta = document.createElement('span');
+      meta.className = 'wm-item-row-meta';
+      meta.textContent = `段位 ${weapon.reqMasteryRank}`;
+      btn.appendChild(meta);
+    }
+    btn.addEventListener('click', () => selectWfmLichWeapon(weapon.slug));
+    listEl.appendChild(btn);
+  });
+}
+
+function renderWfmLichFilterOptions() {
+  const data = wfmLichMarketData();
+  const elSelect = document.getElementById('wfmLichElement');
+  if (elSelect) {
+    const current = wfmLichFilter.element;
+    elSelect.textContent = '';
+    const all = document.createElement('option');
+    all.value = 'all';
+    all.textContent = '全部元素';
+    elSelect.appendChild(all);
+    WFM_LICH_ELEMENTS.forEach((element) => {
+      const option = document.createElement('option');
+      option.value = element;
+      option.textContent = wfmLichElementLabel(element);
+      elSelect.appendChild(option);
+    });
+    elSelect.value = WFM_LICH_ELEMENTS.includes(current) ? current : 'all';
+    wfmLichFilter.element = elSelect.value;
+  }
+  const quirkSelect = document.getElementById('wfmLichQuirk');
+  if (quirkSelect) {
+    const current = wfmLichFilter.quirk;
+    quirkSelect.textContent = '';
+    const all = document.createElement('option');
+    all.value = 'all';
+    all.textContent = '全部技能';
+    quirkSelect.appendChild(all);
+    const none = document.createElement('option');
+    none.value = 'none';
+    none.textContent = '无技能';
+    quirkSelect.appendChild(none);
+    data.quirks
+      .filter((quirk) => quirk?.slug && quirk.slug !== 'none')
+      .forEach((quirk) => {
+        const option = document.createElement('option');
+        option.value = quirk.slug;
+        option.textContent = quirk.name || quirk.slug;
+        quirkSelect.appendChild(option);
+      });
+    const valid = [...quirkSelect.options].some((option) => option.value === current);
+    quirkSelect.value = valid ? current : 'all';
+    wfmLichFilter.quirk = quirkSelect.value;
+  }
+  const ephemeraSelect = document.getElementById('wfmLichEphemera');
+  if (ephemeraSelect) ephemeraSelect.value = wfmLichFilter.ephemera;
+  const sortSelect = document.getElementById('wfmLichSort');
+  if (sortSelect) sortSelect.value = wfmLichFilter.sort;
+  const minPriceInput = document.getElementById('wfmLichMinPrice');
+  const maxPriceInput = document.getElementById('wfmLichMaxPrice');
+  if (minPriceInput && document.activeElement !== minPriceInput) minPriceInput.value = wfmLichFilter.minPrice;
+  if (maxPriceInput && document.activeElement !== maxPriceInput) maxPriceInput.value = wfmLichFilter.maxPrice;
+  document.querySelectorAll('#wfmLichStatus .wm-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.value === wfmLichFilter.status);
+  });
+}
+
+async function ensureWfmLichMarket(kind, force = false) {
+  if (!force && wfmLichMarket[kind]) return wfmLichMarket[kind];
+  if (wfmLichMarketLoading[kind]) return wfmLichMarketLoading[kind];
+  renderWfmLichWeaponList();
+  const task = (async () => {
+    try {
+      const data = await window.api.wfmLichMarket(kind);
+      wfmLichMarket[kind] = {
+        weapons: Array.isArray(data?.weapons) ? data.weapons : [],
+        ephemeras: Array.isArray(data?.ephemeras) ? data.ephemeras : [],
+        quirks: Array.isArray(data?.quirks) ? data.quirks : [],
+      };
+      return wfmLichMarket[kind];
+    } catch (err) {
+      const message = wfmErrorText(err);
+      renderWfmLichNotice(`加载${wfmLichKindLabel(kind)}数据失败：${message}`, true);
+      showToast(`加载${wfmLichKindLabel(kind)}数据失败：${message}`, 'error');
+      return null;
+    }
+  })();
+  wfmLichMarketLoading[kind] = task;
+  renderWfmLichWeaponList();
+  try {
+    return await task;
+  } finally {
+    delete wfmLichMarketLoading[kind];
+    if (kind === wfmLichKind) {
+      renderWfmLichWeaponList();
+      renderWfmLichFilterOptions();
+      renderWfmLichOrderPanel();
+    }
+  }
+}
+
+async function fetchWfmLichAuctions(kind, slug, force = false) {
+  const key = `${kind}:${slug}`;
+  if (!force && wfmLichAuctionCache.has(key)) return wfmLichAuctionCache.get(key);
+  wfmLichSearching = true;
+  renderWfmLichOrderPanel();
+  try {
+    const auctions = await window.api.wfmLichAuctionSearch({
+      ...wfmOrderRequestOptions(),
+      type: kind,
+      weaponUrlName: slug,
+      sortBy: 'price_asc',
+      token: wfmToken || '',
+    });
+    const list = Array.isArray(auctions) ? auctions : [];
+    wfmLichAuctionCache.set(key, list);
+    return list;
+  } catch (err) {
+    showToast(`搜索${wfmLichKindLabel(kind)}拍卖失败：${wfmErrorText(err)}`, 'error');
+    return wfmLichAuctionCache.get(key) || [];
+  } finally {
+    wfmLichSearching = false;
+    if (kind === wfmLichKind && slug === wfmLichSelectedSlug) renderWfmLichOrderPanel();
+  }
+}
+
+async function selectWfmLichWeapon(slug) {
+  if (!slug) return;
+  const kind = wfmLichKind;
+  wfmLichSelectedSlug = slug;
+  wfmLichShown = 60;
+  renderWfmLichWeaponList();
+  const key = `${kind}:${slug}`;
+  if (wfmLichAuctionCache.has(key)) {
+    wfmLichAuctions = wfmLichAuctionCache.get(key).slice();
+    wfmLichSearching = false;
+    renderWfmLichOrderPanel();
+    return;
+  }
+  wfmLichAuctions = [];
+  wfmLichSearching = true;
+  renderWfmLichOrderPanel();
+  const list = await fetchWfmLichAuctions(kind, slug);
+  if (kind !== wfmLichKind || slug !== wfmLichSelectedSlug) return;
+  wfmLichAuctions = list.slice();
+  renderWfmLichOrderPanel();
+}
+
+function filterWfmLichAuctions() {
+  const f = wfmLichFilter;
+  const minRaw = String(f.minPrice ?? '').trim();
+  const maxRaw = String(f.maxPrice ?? '').trim();
+  const minPrice = minRaw === '' ? null : Number(minRaw);
+  const maxPrice = maxRaw === '' ? null : Number(maxRaw);
+  return wfmLichAuctions
+    .filter((auction) => {
+      const item = auction?.item || {};
+      if (f.element !== 'all' && item.element !== f.element) return false;
+      if (f.ephemera === 'yes' && !item.having_ephemera) return false;
+      if (f.ephemera === 'no' && item.having_ephemera) return false;
+      if (f.quirk !== 'all') {
+        const quirk = item.quirk || 'none';
+        if (quirk !== f.quirk) return false;
+      }
+      const status = auction?.owner?.status || 'offline';
+      if (f.status === 'active') {
+        if (status !== 'online' && status !== 'ingame') return false;
+      } else if (f.status !== 'all' && status !== f.status) {
+        return false;
+      }
+      const price = getWfmRivenPrice(auction);
+      if (minPrice !== null && Number.isFinite(minPrice) && price < minPrice) return false;
+      if (maxPrice !== null && Number.isFinite(maxPrice) && price > maxPrice) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      if (f.sort === 'price_desc') return getWfmRivenPrice(b) - getWfmRivenPrice(a);
+      if (f.sort === 'latest') return (new Date(b.created).getTime() || 0) - (new Date(a.created).getTime() || 0);
+      if (f.sort === 'damage') return (Number(b.item?.damage) || 0) - (Number(a.item?.damage) || 0);
+      return getWfmRivenPrice(a) - getWfmRivenPrice(b);
+    });
+}
+
+function createWfmLichRow(auction) {
+  const item = auction.item || {};
+  const owner = auction.owner || {};
+  const kind = item.type === 'sister' || item.type === 'lich' ? item.type : wfmLichKind;
+  const weaponName = wfmLichWeaponName(kind, item.weapon_url_name);
+  const price = getWfmRivenPrice(auction);
+  const element = item.element || '';
+  const elementLabel = wfmLichElementLabel(element);
+  const damage = Number(item.damage);
+  const ephemeraName = wfmLichEphemeraName(kind, item);
+  const quirkName = wfmLichQuirkName(kind, item.quirk);
+  const row = document.createElement('div');
+  row.className = 'wm-riven-row wfmLich-row';
+
+  const priceCell = document.createElement('div');
+  priceCell.className = 'wm-riven-price';
+  const priceValue = document.createElement('b');
+  const priceNum = document.createElement('span');
+  priceNum.textContent = wfmFormatPlatinum(price);
+  const priceUnit = document.createElement('i');
+  priceUnit.textContent = '白金';
+  priceValue.append(priceNum, priceUnit);
+  priceCell.appendChild(priceValue);
+  const tradeTag = document.createElement('span');
+  tradeTag.className = `riven-trade-tag ${auction.is_direct_sell ? 'direct' : 'auction'}`;
+  tradeTag.textContent = auction.is_direct_sell ? '直售' : '拍卖';
+  priceCell.appendChild(tradeTag);
+  const startPrice = Number(auction.starting_price);
+  if (!auction.is_direct_sell && Number.isFinite(startPrice) && startPrice !== price) {
+    const start = document.createElement('span');
+    start.className = 'wm-riven-start';
+    start.textContent = `起标 ${wfmFormatPlatinum(startPrice)}`;
+    priceCell.appendChild(start);
+  }
+  row.appendChild(priceCell);
+
+  const weaponCell = document.createElement('div');
+  weaponCell.className = 'wm-riven-weapon';
+  const weaponNameEl = document.createElement('b');
+  weaponNameEl.textContent = weaponName;
+  const sub = document.createElement('span');
+  sub.className = 'wm-riven-mod-name';
+  const weapon = wfmLichFindWeapon(kind, item.weapon_url_name);
+  sub.textContent = [wfmLichKindLabel(kind), weapon?.nameEn || item.weapon_url_name].filter(Boolean).join(' · ');
+  sub.title = sub.textContent;
+  weaponCell.append(weaponNameEl, sub);
+  row.appendChild(weaponCell);
+
+  const attrsCell = document.createElement('div');
+  attrsCell.className = 'wfmLich-attrs';
+  const attrLine = document.createElement('div');
+  attrLine.className = 'wfmLich-attr-line';
+  const elementTag = document.createElement('span');
+  elementTag.className = `wfmLich-element el-${element || 'unknown'}`;
+  elementTag.textContent = elementLabel;
+  attrLine.appendChild(elementTag);
+  const damageEl = document.createElement('span');
+  damageEl.className = 'wfmLich-damage';
+  damageEl.textContent = Number.isFinite(damage) ? `${damage}% 伤害` : '伤害 —';
+  attrLine.appendChild(damageEl);
+  attrsCell.appendChild(attrLine);
+  const ephemeraLine = document.createElement('div');
+  ephemeraLine.className = 'wfmLich-attr-line';
+  const ephemeraEl = document.createElement('span');
+  ephemeraEl.className = `wfmLich-ephemera${ephemeraName ? '' : ' none'}`;
+  ephemeraEl.textContent = ephemeraName ? `幻纹：${ephemeraName}` : '无幻纹';
+  ephemeraEl.title = ephemeraEl.textContent;
+  ephemeraLine.appendChild(ephemeraEl);
+  attrsCell.appendChild(ephemeraLine);
+  row.appendChild(attrsCell);
+
+  const quirkCell = document.createElement('div');
+  quirkCell.className = 'wfmLich-quirk';
+  const quirkLabel = document.createElement('span');
+  quirkLabel.textContent = '技能';
+  const quirkValue = document.createElement('b');
+  if (quirkName === '无') quirkValue.className = 'none';
+  quirkValue.textContent = quirkName;
+  quirkValue.title = quirkName;
+  quirkCell.append(quirkLabel, quirkValue);
+  row.appendChild(quirkCell);
+
+  const sellerCell = document.createElement('div');
+  sellerCell.className = 'wm-riven-seller';
+  sellerCell.appendChild(createWfmStatusBadge(owner.status));
+  const sellerName = document.createElement('span');
+  sellerName.className = 'wm-riven-seller-name';
+  sellerName.textContent = owner.ingame_name || owner.slug || '未知玩家';
+  sellerName.title = sellerName.textContent;
+  sellerCell.appendChild(sellerName);
+  row.appendChild(sellerCell);
+
+  const actionsCell = document.createElement('div');
+  actionsCell.className = 'wm-riven-actions';
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'wm-copy-btn';
+  copyBtn.textContent = '复制私聊';
+  const traits = [`${elementLabel}${Number.isFinite(damage) ? ` ${damage}%` : ''}`];
+  if (ephemeraName) traits.push(ephemeraName);
+  if (quirkName !== '无') traits.push(quirkName);
+  const whisper = `/w ${owner.ingame_name || owner.slug || ''} Hi! I want to buy your ${weaponName} ${kind === 'sister' ? 'sister' : 'lich'} (${traits.join(', ')}) for ${price}p`;
+  copyBtn.addEventListener('click', () => copyWfmText(whisper));
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'wm-copy-btn';
+  openBtn.textContent = '查看';
+  openBtn.addEventListener('click', () => {
+    window.api?.openExternal?.(`https://warframe.market/zh-hans/auction/${encodeURIComponent(auction.id)}`);
+  });
+  actionsCell.append(copyBtn, openBtn);
+  row.appendChild(actionsCell);
+  return row;
+}
+
+function renderWfmLichOrderPanel() {
+  const panel = document.getElementById('wfmLichOrderPanel');
+  const titleEl = document.getElementById('wfmLichOrderTitle');
+  const slugEl = document.getElementById('wfmLichOrderSlug');
+  const countEl = document.getElementById('wfmLichCount');
+  const openWebBtn = document.getElementById('wfmLichOpenWeb');
+  const refreshBtn = document.getElementById('wfmLichRefreshWeapon');
+  if (!panel) return;
+  panel.textContent = '';
+  const kind = wfmLichKind;
+  const slug = wfmLichSelectedSlug;
+
+  if (!slug) {
+    if (titleEl) titleEl.textContent = '拍卖列表';
+    if (slugEl) slugEl.textContent = '';
+    if (countEl) countEl.textContent = '';
+    if (openWebBtn) openWebBtn.hidden = true;
+    if (refreshBtn) refreshBtn.hidden = true;
+    panel.appendChild(wfmEmptyBlock('选择左侧武器查看拍卖', '显示该武器的赤毒玄骸 / 姐妹拍卖订单。'));
+    return;
+  }
+
+  const weapon = wfmLichFindWeapon(kind, slug);
+  if (titleEl) titleEl.textContent = weapon?.name || slug;
+  if (slugEl) slugEl.textContent = slug;
+  if (openWebBtn) openWebBtn.hidden = false;
+  if (refreshBtn) refreshBtn.hidden = false;
+
+  if (wfmLichSearching) {
+    if (countEl) countEl.textContent = '';
+    panel.appendChild(wfmEmptyBlock('正在搜索…', `正在从 Warframe Market 获取该武器的${wfmLichKindLabel(kind)}拍卖`));
+    return;
+  }
+
+  const list = filterWfmLichAuctions();
+  if (countEl) countEl.textContent = `${list.length} 条`;
+  if (!list.length) {
+    panel.appendChild(wfmLichAuctions.length
+      ? wfmEmptyBlock('没有符合条件的拍卖', '可尝试重置筛选条件或放宽价格区间')
+      : wfmEmptyBlock('没有该武器的拍卖', '可尝试切换类型、调整筛选或前往官方市场查看更多'));
+    return;
+  }
+
+  const stat = wfmRivenPriceSummary(list.map(getWfmRivenPrice));
+  if (stat) {
+    const summary = document.createElement('div');
+    summary.className = 'wfmLich-summary';
+    const addItem = (label, value) => {
+      const span = document.createElement('span');
+      span.append(`${label} `);
+      const b = document.createElement('b');
+      b.textContent = value;
+      span.appendChild(b);
+      summary.appendChild(span);
+    };
+    addItem('在售', `${stat.count} 条`);
+    addItem('最低', `${wfmFormatPlatinum(stat.min)} 白金`);
+    addItem('中位', `${wfmFormatPlatinum(stat.median)} 白金`);
+    addItem('均价', `${wfmFormatPlatinum(stat.avg)} 白金`);
+    panel.appendChild(summary);
+  }
+
+  const head = document.createElement('div');
+  head.className = 'wm-riven-row wm-riven-head wfmLich-row';
+  ['价格', '武器', '元素 / 幻纹', '技能', '卖家', '操作'].forEach((label, index) => {
+    const cell = document.createElement('span');
+    if (index === 5) cell.className = 'wm-riven-head-action';
+    cell.textContent = label;
+    head.appendChild(cell);
+  });
+  panel.appendChild(head);
+  list.slice(0, wfmLichShown).forEach((auction) => panel.appendChild(createWfmLichRow(auction)));
+  if (list.length > wfmLichShown) {
+    const more = document.createElement('div');
+    more.className = 'wm-list-footer';
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn-sm';
+    moreBtn.textContent = `显示更多（剩余 ${list.length - wfmLichShown} 条）`;
+    moreBtn.addEventListener('click', () => {
+      wfmLichShown += 60;
+      renderWfmLichOrderPanel();
+    });
+    more.appendChild(moreBtn);
+    panel.appendChild(more);
+  }
+}
+
+function resetWfmLichFilter() {
+  clearTimeout(wfmLichPriceTimer);
+  wfmLichFilter.element = 'all';
+  wfmLichFilter.ephemera = 'all';
+  wfmLichFilter.quirk = 'all';
+  wfmLichFilter.status = 'all';
+  wfmLichFilter.sort = 'price_asc';
+  wfmLichFilter.minPrice = '';
+  wfmLichFilter.maxPrice = '';
+  wfmLichShown = 60;
+  renderWfmLichFilterOptions();
+  renderWfmLichOrderPanel();
+}
+
+async function loadWfmLich(force = false) {
+  renderWfmLichWeaponList();
+  renderWfmLichFilterOptions();
+  renderWfmLichOrderPanel();
+  await ensureWfmLichMarket(wfmLichKind, force);
+}
+
+async function setWfmLichKind(kind) {
+  const next = kind === 'sister' ? 'sister' : 'lich';
+  if (next === wfmLichKind) return;
+  wfmLichKind = next;
+  wfmLichSelectedSlug = '';
+  wfmLichAuctions = [];
+  wfmLichShown = 60;
+  const keepSort = wfmLichFilter.sort || 'price_asc';
+  wfmLichFilter = {
+    query: '',
+    element: 'all',
+    ephemera: 'all',
+    quirk: 'all',
+    status: 'all',
+    sort: keepSort,
+    minPrice: '',
+    maxPrice: '',
+  };
+  const searchInput = document.getElementById('wfmLichSearch');
+  if (searchInput) searchInput.value = '';
+  document.querySelectorAll('#wfmLichKind .wm-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.value === wfmLichKind);
+  });
+  renderWfmLichNotice('');
+  await loadWfmLich(false);
 }
 
 function setWfmCreateSegmented(containerId, value) {
@@ -6273,11 +7153,18 @@ function setWfmCreateModalMode(editing) {
   });
 }
 
-function openWfmCreateModal() {
+function openWfmCreateModal(preset) {
   if (!wfmToken) {
     showToast('请先登录 Warframe Market 账号', 'error');
     return;
   }
+  const presetSlug = preset?.slug || '';
+  const presetName = preset?.name || '';
+  const presetQuantity = Number(preset?.quantity);
+  const initialQuantity = Number.isInteger(presetQuantity) && presetQuantity > 0 ? Math.min(presetQuantity, 9999) : 1;
+  const presetRank = Number(preset?.rank);
+  const hasPresetRank = preset?.rank !== undefined && preset?.rank !== null && Number.isFinite(presetRank);
+  const seq = ++wfmCreateOpenSeq;
   wfmEditOrder = null;
   wfmCreateItem = null;
   wfmCreateType = 'sell';
@@ -6291,7 +7178,7 @@ function openWfmCreateModal() {
   const quantityInput = document.getElementById('wfmCreateQuantity');
   if (input) input.value = '';
   if (priceInput) priceInput.value = '1';
-  if (quantityInput) quantityInput.value = '1';
+  if (quantityInput) quantityInput.value = String(initialQuantity);
   setWfmCreateSegmented('wfmCreateType', 'sell');
   setWfmCreateSegmented('wfmCreateVisible', 'true');
   setWfmCreateModalMode(false);
@@ -6299,7 +7186,24 @@ function openWfmCreateModal() {
   hideWfmCreateSuggestions();
   if (modal) modal.classList.add('open');
   loadWfmItems(false).then(() => {
+    if (seq !== wfmCreateOpenSeq) return;
     if (!modal || !modal.classList.contains('open')) return;
+    if (presetSlug) {
+      const item = wfmItemsBySlug.get(presetSlug) || null;
+      if (item) {
+        wfmCreateItem = item;
+        wfmCreateItemOrders = [];
+        wfmCreatePriceHint = '';
+        if (input) input.value = item.name || item.slug || '';
+        const rankInput = document.getElementById('wfmCreateRank');
+        if (hasPresetRank && rankInput) rankInput.value = String(presetRank);
+        syncWfmCreateItemUi(!hasPresetRank);
+        hideWfmCreateSuggestions();
+        loadWfmCreateItemOrders(item);
+        return;
+      }
+      showToast(`物品库中未找到「${presetName || presetSlug}」`, 'error');
+    }
     if (input && input.value.trim()) renderWfmCreateSuggestions(input.value);
   });
 }
@@ -6310,6 +7214,7 @@ function openWfmEditModal(order) {
     return;
   }
   const item = wfmFindItemByOrder(order);
+  wfmCreateOpenSeq += 1;
   wfmEditOrder = order;
   wfmCreateItem = item || null;
   wfmCreateType = order.type === 'buy' ? 'buy' : 'sell';
@@ -6596,6 +7501,330 @@ function renderWfmMyHeader(wrap) {
   wrap.appendChild(head);
 }
 
+const WFM_MY_AUCTION_TYPE_ZH = { riven: '紫卡', lich: '赤毒', sister: '信条' };
+
+function wfmMyEntryTime(entry) {
+  const raw = entry?.raw || {};
+  const value = entry?.kind === 'auction'
+    ? (raw.updated || raw.created)
+    : (raw.updatedAt || raw.createdAt);
+  return new Date(value).getTime() || 0;
+}
+
+function invalidateWfmAuctionCaches() {
+  wfmRivenWeaponCache.clear();
+  wfmLichAuctionCache.clear();
+}
+
+function wfmAuctionTypeLabel(type) {
+  return WFM_MY_AUCTION_TYPE_ZH[type] || '拍卖';
+}
+
+function wfmAuctionTitle(auction, type) {
+  const item = auction?.item || {};
+  if (type === 'riven') {
+    const weaponName = wfmRivenWeaponMap.get(item.weapon_url_name)?.name || item.weapon_url_name || '未知武器';
+    return `${weaponName} · ${item.name || '裂罅 Mod'}`;
+  }
+  return wfmLichWeaponName(type, item.weapon_url_name);
+}
+
+function wfmAuctionDesc(auction, type) {
+  const item = auction?.item || {};
+  if (type === 'riven') {
+    const attrs = Array.isArray(item.attributes) ? item.attributes : [];
+    const attrText = attrs.map((attr) => wfmFormatRivenAttribute(attr)).join(' / ');
+    const parts = [`紫卡 · 循环 ${item.re_rolls ?? 0}`, `段位 ${item.mastery_level ?? '—'}`];
+    if (attrText) parts.push(attrText);
+    return parts.join(' · ');
+  }
+  const damage = Number(item.damage);
+  const parts = [`${wfmLichKindLabel(type)} · ${wfmLichElementLabel(item.element)}${Number.isFinite(damage) ? ` ${damage}%` : ''}`];
+  const ephemera = wfmLichEphemeraName(type, item);
+  parts.push(ephemera ? `幻纹：${ephemera}` : '无幻纹');
+  const quirk = wfmLichQuirkName(type, item.quirk);
+  if (quirk !== '无') parts.push(`技能：${quirk}`);
+  return parts.join(' · ');
+}
+
+function wfmAuctionNoteText(auction) {
+  if (typeof auction?.note_raw === 'string') return auction.note_raw;
+  return String(auction?.note || '').replace(/<[^>]+>/g, '');
+}
+
+function wfmAuctionUpdatePayload(auction, overrides = {}) {
+  const startingRaw = Number(overrides.starting_price ?? auction?.starting_price ?? 0);
+  const buyoutRaw = Number(overrides.buyout_price ?? auction?.buyout_price ?? startingRaw);
+  const repRaw = Number(overrides.minimal_reputation ?? auction?.minimal_reputation ?? 0);
+  return {
+    starting_price: Number.isFinite(startingRaw) ? Math.max(0, Math.round(startingRaw)) : 0,
+    buyout_price: Number.isFinite(buyoutRaw) ? Math.max(0, Math.round(buyoutRaw)) : 0,
+    minimal_reputation: Number.isFinite(repRaw) ? Math.max(0, Math.round(repRaw)) : 0,
+    visible: overrides.visible !== undefined ? Boolean(overrides.visible) : Boolean(auction?.visible),
+    note: overrides.note !== undefined ? String(overrides.note ?? '') : wfmAuctionNoteText(auction),
+  };
+}
+
+function openWfmAuctionEditModal(auction, type) {
+  if (!wfmToken) {
+    showToast('请先登录 Warframe Market 账号', 'error');
+    return;
+  }
+  wfmAuctionEditTarget = auction;
+  wfmAuctionEditType = type;
+  wfmAuctionEditVisibleState = Boolean(auction.visible);
+  const titleEl = document.getElementById('wfmAuctionEditTitle');
+  const nameEl = document.getElementById('wfmAuctionEditName');
+  const descEl = document.getElementById('wfmAuctionEditDesc');
+  const startInput = document.getElementById('wfmAuctionEditStart');
+  const buyoutInput = document.getElementById('wfmAuctionEditBuyout');
+  const repInput = document.getElementById('wfmAuctionEditRep');
+  const noteInput = document.getElementById('wfmAuctionEditNote');
+  if (titleEl) titleEl.textContent = `编辑${wfmAuctionTypeLabel(type)}拍卖`;
+  if (nameEl) nameEl.textContent = wfmAuctionTitle(auction, type);
+  if (descEl) descEl.textContent = wfmAuctionDesc(auction, type);
+  if (startInput) startInput.value = String(Number(auction.starting_price) || 0);
+  if (buyoutInput) buyoutInput.value = String(Number(auction.buyout_price) || 0);
+  if (repInput) repInput.value = String(Number(auction.minimal_reputation) || 0);
+  if (noteInput) noteInput.value = wfmAuctionNoteText(auction);
+  document.querySelectorAll('#wfmAuctionEditVisible .wm-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', (btn.dataset.value === 'true') === wfmAuctionEditVisibleState);
+  });
+  document.getElementById('wfmAuctionEditModal')?.classList.add('open');
+}
+
+function closeWfmAuctionEditModal() {
+  document.getElementById('wfmAuctionEditModal')?.classList.remove('open');
+  wfmAuctionEditTarget = null;
+}
+
+async function submitWfmAuctionEdit() {
+  const auction = wfmAuctionEditTarget;
+  if (!auction) return;
+  const startInput = document.getElementById('wfmAuctionEditStart');
+  const buyoutInput = document.getElementById('wfmAuctionEditBuyout');
+  const repInput = document.getElementById('wfmAuctionEditRep');
+  const noteInput = document.getElementById('wfmAuctionEditNote');
+  const submitBtn = document.getElementById('wfmAuctionEditSave');
+  const starting = Number(startInput?.value);
+  const buyout = Number(buyoutInput?.value);
+  const rep = Number(repInput?.value || 0);
+  if (!Number.isInteger(starting) || starting < 1 || starting > 900000) {
+    showToast('起标价格必须是 1 到 900000 之间的整数', 'error');
+    return;
+  }
+  if (!Number.isInteger(buyout) || buyout < starting || buyout > 900000) {
+    showToast('一口价必须是不低于起标价的整数（最高 900000）', 'error');
+    return;
+  }
+  if (!Number.isInteger(rep) || rep < 0 || rep > 100000) {
+    showToast('最低声望要求必须是 0 到 100000 之间的整数', 'error');
+    return;
+  }
+  const payload = wfmAuctionUpdatePayload(auction, {
+    starting_price: starting,
+    buyout_price: buyout,
+    minimal_reputation: rep,
+    visible: wfmAuctionEditVisibleState,
+    note: String(noteInput?.value || ''),
+  });
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = '保存中…';
+  }
+  try {
+    const result = await window.api.wfmUpdateAuction(auction.id, payload, wfmToken, wfmOrderRequestOptions());
+    const updated = result?.auction;
+    if (updated) Object.assign(auction, updated);
+    else Object.assign(auction, payload);
+    if (updated?.updated) auction.updated = updated.updated;
+    else auction.updated = new Date().toISOString();
+    showToast('拍卖已更新', 'success');
+    invalidateWfmAuctionCaches();
+    closeWfmAuctionEditModal();
+    renderWfmMy();
+  } catch (err) {
+    showToast(`更新拍卖失败：${wfmErrorText(err)}`, 'error');
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '保存修改';
+    }
+  }
+}
+
+async function toggleWfmAuctionVisible(auction, btn) {
+  if (!wfmToken) {
+    showToast('请先登录 Warframe Market 账号', 'error');
+    return;
+  }
+  const nextVisible = !auction.visible;
+  const payload = wfmAuctionUpdatePayload(auction, { visible: nextVisible });
+  if (btn) btn.disabled = true;
+  try {
+    const result = await window.api.wfmUpdateAuction(auction.id, payload, wfmToken, wfmOrderRequestOptions());
+    const updated = result?.auction;
+    if (updated) Object.assign(auction, updated);
+    auction.visible = updated ? Boolean(updated.visible) : nextVisible;
+    if (updated?.updated) auction.updated = updated.updated;
+    showToast(auction.visible ? '拍卖已设为可见' : '拍卖已隐藏', 'success');
+    invalidateWfmAuctionCaches();
+    renderWfmMy();
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showToast(`更新拍卖失败：${wfmErrorText(err)}`, 'error');
+  }
+}
+
+function openWfmAuctionCloseModal(auction, type) {
+  if (!wfmToken) {
+    showToast('请先登录 Warframe Market 账号', 'error');
+    return;
+  }
+  wfmAuctionCloseTarget = auction;
+  const titleEl = document.getElementById('wfmAuctionCloseTitle');
+  const info = document.getElementById('wfmAuctionCloseInfo');
+  if (titleEl) titleEl.textContent = `标记已售出 · ${wfmAuctionTypeLabel(type)}`;
+  if (info) {
+    const price = getWfmRivenPrice(auction);
+    info.textContent = `${wfmAuctionTitle(auction, type)} · ${wfmFormatPlatinum(price)} 白金`;
+  }
+  document.getElementById('wfmAuctionCloseModal')?.classList.add('open');
+}
+
+function closeWfmAuctionCloseModal() {
+  document.getElementById('wfmAuctionCloseModal')?.classList.remove('open');
+  wfmAuctionCloseTarget = null;
+}
+
+async function submitWfmAuctionClose() {
+  const auction = wfmAuctionCloseTarget;
+  if (!auction) return;
+  const submitBtn = document.getElementById('wfmAuctionCloseSubmit');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = '关闭中…';
+  }
+  try {
+    await window.api.wfmCloseAuction(auction.id, wfmToken, wfmOrderRequestOptions());
+    wfmMyAuctions = wfmMyAuctions.filter((entry) => entry.id !== auction.id);
+    invalidateWfmAuctionCaches();
+    showToast('拍卖已关闭并下架', 'success');
+    closeWfmAuctionCloseModal();
+    renderWfmMy();
+  } catch (err) {
+    showToast(`关闭拍卖失败：${wfmErrorText(err)}`, 'error');
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '确认关闭';
+    }
+  }
+}
+
+function createWfmMyAuctionRow(auction, type) {
+  const item = auction.item || {};
+  const row = createWfmTableRow('wm-my-row wm-my-auction-row');
+
+  const isClosed = Boolean(auction.closed);
+  const visible = document.createElement('span');
+  visible.className = `wm-visible-badge ${!isClosed && auction.visible ? 'on' : 'off'}`;
+  visible.textContent = isClosed ? '已关闭' : (auction.visible ? '显示中' : '已隐藏');
+  row.appendChild(createWfmTableCell(visible));
+
+  const badge = document.createElement('span');
+  badge.className = `wm-type-badge ${type}`;
+  badge.textContent = WFM_MY_AUCTION_TYPE_ZH[type] || '拍卖';
+  row.appendChild(createWfmTableCell(badge));
+
+  const itemCell = document.createElement('div');
+  itemCell.className = 'wm-my-item';
+  const itemTitle = document.createElement('b');
+  const itemSub = document.createElement('span');
+  if (type === 'riven') {
+    const weaponName = wfmRivenWeaponMap.get(item.weapon_url_name)?.name || item.weapon_url_name || '未知武器';
+    itemTitle.textContent = weaponName;
+    itemTitle.title = weaponName;
+    const attrs = Array.isArray(item.attributes) ? item.attributes : [];
+    const attrText = attrs.map((attr) => wfmFormatRivenAttribute(attr)).join(' / ');
+    const parts = [item.name || '裂罅 Mod', `循环 ${item.re_rolls ?? 0}`];
+    if (attrText) parts.push(attrText);
+    itemSub.textContent = parts.join(' · ');
+  } else {
+    const weaponName = wfmLichWeaponName(type, item.weapon_url_name);
+    itemTitle.textContent = weaponName;
+    itemTitle.title = weaponName;
+    const damage = Number(item.damage);
+    const parts = [`${wfmLichElementLabel(item.element)}${Number.isFinite(damage) ? ` ${damage}%` : ''}`];
+    const ephemera = wfmLichEphemeraName(type, item);
+    parts.push(ephemera ? `幻纹：${ephemera}` : '无幻纹');
+    const quirk = wfmLichQuirkName(type, item.quirk);
+    if (quirk !== '无') parts.push(`技能：${quirk}`);
+    itemSub.textContent = parts.join(' · ');
+  }
+  itemSub.title = itemSub.textContent;
+  itemCell.append(itemTitle, itemSub);
+  row.appendChild(createWfmTableCell(itemCell, 'wm-item-cell'));
+
+  const price = getWfmRivenPrice(auction);
+  const priceCell = document.createElement('div');
+  priceCell.className = 'wm-my-price';
+  const priceValue = document.createElement('span');
+  priceValue.className = 'wm-my-price-value';
+  priceValue.textContent = `${wfmFormatPlatinum(price)} 白金`;
+  const tradeTag = document.createElement('span');
+  tradeTag.className = `riven-trade-tag ${auction.is_direct_sell ? 'direct' : 'auction'}`;
+  tradeTag.textContent = auction.is_direct_sell ? '直售' : '拍卖';
+  const startPrice = Number(auction.starting_price);
+  if (!auction.is_direct_sell && Number.isFinite(startPrice) && startPrice !== price) {
+    tradeTag.title = `起标 ${wfmFormatPlatinum(startPrice)} 白金`;
+  }
+  priceCell.append(priceValue, tradeTag);
+  row.appendChild(createWfmTableCell(priceCell, 'wm-price-cell'));
+
+  row.appendChild(createWfmTableCell('—'));
+  row.appendChild(createWfmTableCell(wfmFormatTime(auction.updated || auction.created), 'wm-time-cell'));
+
+  const actions = document.createElement('div');
+  actions.className = 'wm-row-actions';
+  const viewBtn = document.createElement('button');
+  viewBtn.type = 'button';
+  viewBtn.className = 'wm-mini-btn';
+  viewBtn.textContent = '查看';
+  viewBtn.title = type === 'riven' ? '查看紫卡详情' : '打开官网拍卖页';
+  viewBtn.addEventListener('click', async () => {
+    if (type === 'riven') {
+      if (!wfmRivenLoaded) await loadWfmRiven(false);
+      openWfmRivenDetail(auction);
+    } else {
+      window.api?.openExternal?.(`https://warframe.market/zh-hans/auction/${encodeURIComponent(auction.id)}`);
+    }
+  });
+  actions.appendChild(viewBtn);
+  if (!isClosed) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'wm-mini-btn';
+    editBtn.textContent = '编辑';
+    editBtn.addEventListener('click', () => openWfmAuctionEditModal(auction, type));
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = `wm-mini-btn${auction.visible ? ' active' : ''}`;
+    toggleBtn.textContent = '可见状态';
+    toggleBtn.title = auction.visible ? '当前显示中，点击隐藏' : '当前已隐藏，点击显示';
+    toggleBtn.addEventListener('click', () => toggleWfmAuctionVisible(auction, toggleBtn));
+    const soldBtn = document.createElement('button');
+    soldBtn.type = 'button';
+    soldBtn.className = 'wm-mini-btn sold';
+    soldBtn.textContent = '已售出';
+    soldBtn.title = '标记已售出并关闭拍卖';
+    soldBtn.addEventListener('click', () => openWfmAuctionCloseModal(auction, type));
+    actions.append(editBtn, toggleBtn, soldBtn);
+  }
+  row.appendChild(createWfmTableCell(actions));
+  return row;
+}
+
 function renderWfmMy() {
   const wrap = document.getElementById('wfmMyList');
   if (!wrap) return;
@@ -6631,17 +7860,40 @@ function renderWfmMy() {
     if (countEl) countEl.textContent = '';
     return;
   }
-  renderWfmMyNotice('');
+  wfmMyAuctionError
+    ? renderWfmMyNotice(`拍卖订单读取失败：${wfmMyAuctionError}`, true)
+    : renderWfmMyNotice('');
 
-  const list = wfmMyRaw.filter((order) => wfmMyFilter === 'all' || order.type === wfmMyFilter);
+  const combined = [
+    ...wfmMyRaw.map((order) => ({ kind: 'order', raw: order, type: order.type })),
+    ...wfmMyAuctions.map((auction) => {
+      const rawType = auction?.item?.type === 'sister' || auction?.item?.type === 'lich'
+        ? auction.item.type
+        : 'riven';
+      return { kind: 'auction', raw: auction, type: rawType };
+    }),
+  ].sort((a, b) => wfmMyEntryTime(b) - wfmMyEntryTime(a));
+  const list = combined.filter((entry) => {
+    if (wfmMyFilter === 'all') return true;
+    if (wfmMyFilter === 'item') return entry.kind === 'order';
+    if (wfmMyFilter === 'sell' || wfmMyFilter === 'buy') {
+      return entry.kind === 'order' && entry.raw.type === wfmMyFilter;
+    }
+    return entry.kind === 'auction' && entry.type === wfmMyFilter;
+  });
   if (countEl) countEl.textContent = `${list.length} 条`;
   if (!list.length) {
-    wrap.appendChild(wfmEmptyBlock('暂无订单'));
+    wrap.appendChild(wfmEmptyBlock(wfmMyRaw.length || wfmMyAuctions.length ? '该筛选下暂无订单' : '暂无订单或拍卖'));
     return;
   }
 
   renderWfmMyHeader(wrap);
-  list.forEach((order) => {
+  list.forEach((entry) => {
+    if (entry.kind === 'auction') {
+      wrap.appendChild(createWfmMyAuctionRow(entry.raw, entry.type));
+      return;
+    }
+    const order = entry.raw;
     const item = wfmFindItemByOrder(order);
     const row = createWfmTableRow('wm-my-row');
 
@@ -6651,7 +7903,7 @@ function renderWfmMy() {
     row.appendChild(createWfmTableCell(visible));
 
     row.appendChild(createWfmTableCell(createWfmTypeBadge(order.type)));
-    row.appendChild(createWfmTableCell(createWfmItemLinkCell(item, order.itemId), 'wm-item-cell'));
+    row.appendChild(createWfmTableCell(createWfmItemLinkCell(item, order.itemId, order), 'wm-item-cell'));
     row.appendChild(createWfmTableCell(`${wfmFormatPlatinum(order.platinum)} 白金`, 'wm-price-cell'));
     row.appendChild(createWfmTableCell(`×${order.quantity ?? 1}`));
     row.appendChild(createWfmTableCell(wfmFormatTime(order.updatedAt || order.createdAt), 'wm-time-cell'));
@@ -6715,6 +7967,8 @@ async function loadWfmMy(force = false) {
   if (!wfmToken) {
     wfmMyLoaded = false;
     wfmMyRaw = [];
+    wfmMyAuctions = [];
+    wfmMyAuctionError = '';
     renderWfmMy();
     return;
   }
@@ -6725,13 +7979,23 @@ async function loadWfmMy(force = false) {
   }
   wfmMyLoading = true;
   wfmMyError = '';
+  wfmMyAuctionError = '';
   renderWfmMy();
   try {
-    const [orders] = await Promise.all([
+    const [orders, auctions] = await Promise.all([
       window.api.wfmMyOrders(wfmToken, wfmOrderRequestOptions()),
+      window.api.wfmMyAuctions(wfmToken, wfmOrderRequestOptions()).catch((err) => {
+        wfmMyAuctionError = wfmErrorText(err);
+        return [];
+      }),
       loadWfmItems(false),
     ]);
     wfmMyRaw = Array.isArray(orders) ? orders : [];
+    wfmMyAuctions = Array.isArray(auctions) ? auctions : [];
+    const kinds = new Set(wfmMyAuctions.map((auction) => auction?.item?.type));
+    if (kinds.has('riven')) await loadWfmRiven(false);
+    if (kinds.has('lich')) await ensureWfmLichMarket('lich');
+    if (kinds.has('sister')) await ensureWfmLichMarket('sister');
     wfmMyLoaded = true;
   } catch (err) {
     wfmMyError = wfmErrorText(err);
@@ -7027,7 +8291,7 @@ function loadWfmAccount() {
 }
 
 function openWmPage(page) {
-  const valid = ['market', 'riven', 'recent', 'my', 'account'];
+  const valid = ['market', 'riven', 'lich', 'recent', 'my', 'account'];
   const target = valid.includes(page) ? page : 'market';
   wmCurrentPage = target;
   document.querySelectorAll('#view-wm .wm-page').forEach((section) => {
@@ -7041,6 +8305,7 @@ function openWmPage(page) {
     else renderWfmItems();
   }
   if (target === 'riven') loadWfmRiven(false);
+  if (target === 'lich') loadWfmLich(false);
   if (target === 'recent') loadWfmRecent(false);
   if (target === 'my') loadWfmMy(false);
   if (target === 'account') loadWfmAccount();
@@ -7152,7 +8417,124 @@ document.getElementById('wfmRivenPolarity')?.addEventListener('change', (event) 
   });
 });
 document.getElementById('wfmRivenReset')?.addEventListener('click', resetWfmRivenFilter);
+document.getElementById('wfmRivenSort')?.addEventListener('change', (event) => {
+  wfmRivenFilter.sort = event.target.value || 'price_desc';
+  wfmRivenShown = 60;
+  renderWfmRivenOrderPanel(wfmRivenSelectedSlug);
+});
+document.querySelectorAll('#wfmRivenNegMode .wm-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    wfmRivenFilter.negMode = btn.dataset.value || 'all';
+    document.querySelectorAll('#wfmRivenNegMode .wm-seg-btn').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+    wfmRivenShown = 60;
+    renderWfmRivenOrderPanel(wfmRivenSelectedSlug);
+  });
+});
+['wfmRivenMinRerolls', 'wfmRivenMaxRerolls'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('input', (event) => {
+    const key = id === 'wfmRivenMinRerolls' ? 'minRerolls' : 'maxRerolls';
+    wfmRivenFilter[key] = event.target.value || '';
+    clearTimeout(wfmRivenWeaponSearchTimer);
+    wfmRivenWeaponSearchTimer = setTimeout(() => renderWfmRivenOrderPanel(wfmRivenSelectedSlug), 200);
+  });
+});
+document.getElementById('wfmRivenDetailClose')?.addEventListener('click', closeWfmRivenDetail);
+document.getElementById('wfmRivenDetailModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'wfmRivenDetailModal') closeWfmRivenDetail();
+});
+// 拍卖编辑 / 关闭弹窗事件
+document.getElementById('wfmAuctionEditX')?.addEventListener('click', closeWfmAuctionEditModal);
+document.getElementById('wfmAuctionEditCancel')?.addEventListener('click', closeWfmAuctionEditModal);
+document.getElementById('wfmAuctionEditSave')?.addEventListener('click', submitWfmAuctionEdit);
+document.getElementById('wfmAuctionEditModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'wfmAuctionEditModal') closeWfmAuctionEditModal();
+});
+document.querySelectorAll('#wfmAuctionEditVisible .wm-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    wfmAuctionEditVisibleState = btn.dataset.value === 'true';
+    document.querySelectorAll('#wfmAuctionEditVisible .wm-seg-btn').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+  });
+});
+document.getElementById('wfmAuctionCloseX')?.addEventListener('click', closeWfmAuctionCloseModal);
+document.getElementById('wfmAuctionCloseCancel')?.addEventListener('click', closeWfmAuctionCloseModal);
+document.getElementById('wfmAuctionCloseSubmit')?.addEventListener('click', submitWfmAuctionClose);
+document.getElementById('wfmAuctionCloseModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'wfmAuctionCloseModal') closeWfmAuctionCloseModal();
+});
+// 赤毒 / 姐妹市场事件
+document.querySelectorAll('#wfmLichKind .wm-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => setWfmLichKind(btn.dataset.value));
+});
+document.getElementById('wfmLichSearch')?.addEventListener('input', (event) => {
+  wfmLichFilter.query = event.target.value || '';
+  renderWfmLichWeaponList();
+});
+document.getElementById('wfmLichElement')?.addEventListener('change', (event) => {
+  wfmLichFilter.element = event.target.value || 'all';
+  wfmLichShown = 60;
+  renderWfmLichOrderPanel();
+});
+document.getElementById('wfmLichEphemera')?.addEventListener('change', (event) => {
+  wfmLichFilter.ephemera = event.target.value || 'all';
+  wfmLichShown = 60;
+  renderWfmLichOrderPanel();
+});
+document.getElementById('wfmLichQuirk')?.addEventListener('change', (event) => {
+  wfmLichFilter.quirk = event.target.value || 'all';
+  wfmLichShown = 60;
+  renderWfmLichOrderPanel();
+});
+document.getElementById('wfmLichSort')?.addEventListener('change', (event) => {
+  wfmLichFilter.sort = event.target.value || 'price_asc';
+  wfmLichShown = 60;
+  renderWfmLichOrderPanel();
+});
+document.querySelectorAll('#wfmLichStatus .wm-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    wfmLichFilter.status = btn.dataset.value || 'all';
+    document.querySelectorAll('#wfmLichStatus .wm-seg-btn').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+    wfmLichShown = 60;
+    renderWfmLichOrderPanel();
+  });
+});
+['wfmLichMinPrice', 'wfmLichMaxPrice'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('input', (event) => {
+    const key = id === 'wfmLichMinPrice' ? 'minPrice' : 'maxPrice';
+    wfmLichFilter[key] = event.target.value || '';
+    clearTimeout(wfmLichPriceTimer);
+    wfmLichPriceTimer = setTimeout(() => {
+      wfmLichShown = 60;
+      renderWfmLichOrderPanel();
+    }, 200);
+  });
+});
+document.getElementById('wfmLichReset')?.addEventListener('click', resetWfmLichFilter);
+document.getElementById('wfmLichOpenWeb')?.addEventListener('click', () => {
+  const slug = wfmLichSelectedSlug;
+  if (!slug) return;
+  window.api?.openExternal?.(`https://warframe.market/zh-hans/auctions/search?type=${wfmLichKind}&weapon_url_name=${encodeURIComponent(slug)}`);
+});
+document.getElementById('wfmLichRefreshWeapon')?.addEventListener('click', async () => {
+  const kind = wfmLichKind;
+  const slug = wfmLichSelectedSlug;
+  if (!slug) return;
+  wfmLichAuctionCache.delete(`${kind}:${slug}`);
+  const list = await fetchWfmLichAuctions(kind, slug, true);
+  if (kind !== wfmLichKind || slug !== wfmLichSelectedSlug) return;
+  wfmLichAuctions = list.slice();
+  renderWfmLichOrderPanel();
+});
+
+let wfmAuctionEmbedAutoCreate = true;
+
 function wfmAuctionEmbedAutoClick() {
+  if (!wfmAuctionEmbedAutoCreate) return;
   const webview = document.getElementById('wfmAuctionWebview');
   if (!webview || typeof webview.executeJavaScript !== 'function') return;
   const script = `(function () {
@@ -7173,10 +8555,19 @@ function wfmAuctionEmbedAutoClick() {
   webview.executeJavaScript(script, true).catch(() => {});
 }
 
-function openWfmAuctionEmbed() {
+function openWfmAuctionEmbed(autoCreate = true) {
   const overlay = document.getElementById('wfmAuctionEmbed');
   const webview = document.getElementById('wfmAuctionWebview');
   if (!overlay || !webview) return;
+  wfmAuctionEmbedAutoCreate = autoCreate !== false;
+  const titleEl = document.getElementById('wfmAuctionEmbedTitle');
+  const hintEl = document.getElementById('wfmAuctionEmbedHint');
+  if (titleEl) titleEl.textContent = wfmAuctionEmbedAutoCreate ? '紫卡订单上传' : '我的紫卡';
+  if (hintEl) {
+    hintEl.textContent = wfmAuctionEmbedAutoCreate
+      ? '未登录时请先在页面内登录，登录后会自动打开发布订单窗口'
+      : '在页面内登录后即可查看并管理已发布的紫卡拍卖';
+  }
   overlay.hidden = false;
   if (!webview.getAttribute('src')) {
     webview.setAttribute('src', 'https://warframe.market/zh-hans/auctions');
@@ -7187,7 +8578,11 @@ function openWfmAuctionEmbed() {
 
 document.getElementById('wfmRivenUploadOrder')?.addEventListener('click', async () => {
   await window.api?.wfmPrepareAuctionSession?.(wfmToken || '');
-  openWfmAuctionEmbed();
+  openWfmAuctionEmbed(true);
+});
+document.getElementById('wfmRivenManage')?.addEventListener('click', async () => {
+  await window.api?.wfmPrepareAuctionSession?.(wfmToken || '');
+  openWfmAuctionEmbed(false);
 });
 document.getElementById('wfmAuctionEmbedClose')?.addEventListener('click', () => {
   const overlay = document.getElementById('wfmAuctionEmbed');
@@ -7218,7 +8613,7 @@ document.getElementById('wfmRivenRefreshWeapon')?.addEventListener('click', asyn
   wfmIndexRiven();
   if (wfmRivenSelectedSlug === slug) renderWfmRivenOrderPanel(slug);
 });
-document.getElementById('wfmMyCreate')?.addEventListener('click', openWfmCreateModal);
+document.getElementById('wfmMyCreate')?.addEventListener('click', () => openWfmCreateModal());
 document.getElementById('wfmCreateClose')?.addEventListener('click', closeWfmCreateModal);
 document.getElementById('wfmCreateCancel')?.addEventListener('click', closeWfmCreateModal);
 document.getElementById('wfmCreateSubmit')?.addEventListener('click', submitWfmCreateOrder);
@@ -7230,6 +8625,25 @@ document.getElementById('wfmCloseModal')?.addEventListener('click', (event) => {
 });
 document.getElementById('wfmCreateModal')?.addEventListener('click', (event) => {
   if (event.target.id === 'wfmCreateModal') closeWfmCreateModal();
+});
+document.getElementById('invRivenListClose')?.addEventListener('click', closeInvRivenListModal);
+document.getElementById('invRivenListCancel')?.addEventListener('click', closeInvRivenListModal);
+document.getElementById('invRivenListSubmit')?.addEventListener('click', submitInvRivenListing);
+document.getElementById('invRivenListModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'invRivenListModal') closeInvRivenListModal();
+});
+document.querySelectorAll('#invRivenListType .wm-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    invRivenListTradeType = btn.dataset.value === 'auction' ? 'auction' : 'direct';
+    setWfmCreateSegmented('invRivenListType', invRivenListTradeType);
+    syncInvRivenListTypeUi();
+  });
+});
+document.querySelectorAll('#invRivenListVisible .wm-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    invRivenListVisible = btn.dataset.value !== 'false';
+    setWfmCreateSegmented('invRivenListVisible', String(invRivenListVisible));
+  });
 });
 document.getElementById('wfmCreateItemSearch')?.addEventListener('input', (event) => {
   const input = event.target;
@@ -7275,6 +8689,8 @@ document.getElementById('wfmPlatformSave')?.addEventListener('click', () => {
   saveWfmPrefs();
   wfmRecentLoaded = false;
   wfmMyLoaded = false;
+  wfmMyAuctions = [];
+  wfmMyAuctionError = '';
   wfmRivenLoaded = false;
   showToast('平台设置已保存', 'success');
   if (wmCurrentPage === 'market' && wfmSelectedSlug) selectWfmItem(wfmSelectedSlug);
@@ -7296,6 +8712,8 @@ document.getElementById('wfmLoginBtn')?.addEventListener('click', async () => {
     wfmMeProfile = result.user || null;
     wfmMyLoaded = false;
     wfmMyRaw = [];
+    wfmMyAuctions = [];
+    wfmMyAuctionError = '';
     saveWfmPrefs();
     closeWfmPresence();
     ensureWfmPresence();
@@ -7320,6 +8738,8 @@ document.getElementById('wfmTokenSave')?.addEventListener('click', async () => {
   wfmMeProfile = null;
   wfmMyLoaded = false;
   wfmMyRaw = [];
+  wfmMyAuctions = [];
+  wfmMyAuctionError = '';
   saveWfmPrefs();
   if (!wfmToken) {
     renderWfmProfileEmpty('填写令牌后保存即可查看资料');
@@ -7347,6 +8767,8 @@ document.getElementById('wfmTokenClear')?.addEventListener('click', () => {
   wfmToken = '';
   wfmMeProfile = null;
   wfmMyRaw = [];
+  wfmMyAuctions = [];
+  wfmMyAuctionError = '';
   wfmMyLoaded = false;
   saveWfmPrefs();
   closeWfmPresence();
@@ -7747,9 +9169,9 @@ function rvStatsForType(type) {
   if (!type) return {};
   return { ...(RV_TYPES[type] || {}), ...(RV_SPLICE_TYPES[type] || {}) };
 }
-function rvValue(base, { rank = 8, buffs = 2, curses = 0, roll = 1, negative = false } = {}) {
+function rvValue(base, { rank = 8, buffs = 2, curses = 0, roll = 1, negative = false, disposition = RV_DISPOSITION } = {}) {
   const level = Number(rank) + 1;
-  const baseAtten = 1.5 * RV_DISPOSITION * 10;
+  const baseAtten = 1.5 * disposition * 10;
   if (negative) {
     return base * -1
       * baseAtten
@@ -7927,7 +9349,10 @@ const invListEl = document.getElementById('invList');
 const invCountEl = document.getElementById('invCount');
 const invSearchEl = document.getElementById('invSearch');
 const invSortEl = document.getElementById('invSort');
-const invMoreBtn = document.getElementById('invMore');
+const invPagerEl = document.getElementById('invPager');
+const invPrevBtn = document.getElementById('invPrev');
+const invNextBtn = document.getElementById('invNext');
+const invPageInfoEl = document.getElementById('invPageInfo');
 const invRefreshBtn = document.getElementById('btnRefreshInventory');
 const invFilterPanelEl = document.getElementById('invFilterPanel');
 const invFilterBadgeEl = document.getElementById('invFilterBadge');
@@ -7937,15 +9362,24 @@ const btnInvCloseFilters = document.getElementById('btnInvCloseFilters');
 const btnInvResetFilters = document.getElementById('btnInvResetFilters');
 const btnInvPrices = document.getElementById('btnInvPrices');
 const invPriceInfoEl = document.getElementById('invPriceInfo');
+const invAssistantEl = document.getElementById('invAssistant');
+const invAssistantSubEl = document.getElementById('invAssistantSub');
+const invAssistantStatsEl = document.getElementById('invAssistantStats');
+const invSellAdviceEl = document.getElementById('invSellAdvice');
+const invAdviceHintEl = document.getElementById('invAdviceHint');
+const invAdviceFiltersEl = document.getElementById('invAdviceFilters');
+const invAdviceMinExtraEl = document.getElementById('invAdviceMinExtra');
+const invAssistantToggleBtn = document.getElementById('invAssistantToggle');
+const invAssistantRefreshBtn = document.getElementById('invAssistantRefresh');
 
-const INV_PAGE_SIZE = 150;
+const INV_PAGE_SIZE = 25;
 const invLocalIconCache = new Map();
 const invState = {
   data: null,
   tab: 'all',
   query: '',
   sort: 'name',
-  shown: INV_PAGE_SIZE,
+  page: 1,
   busy: false,
   filters: {},
   filterOpen: false,
@@ -7953,6 +9387,7 @@ const invState = {
   prices: {},
   priceLoading: false,
   priceProgress: null,
+  pendingPriceCheck: false,
 };
 
 // 对应 AlecaFrame Inventory 顶部标签图标
@@ -7961,6 +9396,7 @@ const INV_TAB_ICONS = {
   primeparts: '<path d="m12 3 2.2 6 6.3.5-4.7 3.4 1.5 6.1L12 15.5 6.7 19l1.5-6.1L3.5 9.5 9.8 9z"/>',
   relics: '<path d="M12 3 4 8v8l8 5 8-5V8z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12z"/>',
   mods: '<path d="M12 3 5 6v6c0 4.2 3 7.4 7 9 4-1.6 7-4.8 7-9V6z"/><path d="M9 12h6M12 9v6"/>',
+  rivens: '<path d="M12 2.8 14.4 9l6.6.4-5.1 4 1.7 6.4L12 16.2 6.4 19.8 8.1 13.4 3 9.4 9.6 9z"/>',
   arcanes: '<path d="M12 3.5c2.2 2.4 4.5 4.9 4.5 8.2a4.5 4.5 0 0 1-9 0c0-3.3 2.3-5.8 4.5-8.2Z"/><path d="M12 10.5v5"/>',
   misc: '<path d="M7 19h10M8 16l1.2-7.5A2.8 2.8 0 0 1 12 6a2.8 2.8 0 0 1 2.8 2.5L16 16z"/><path d="M6 19h12"/>',
   sets: '<circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.4"/><path d="M4 18c0-2.5 2.2-4.2 5-4.2s5 1.7 5 4.2M14 18c0-1.8 1.2-3 3-3s3 1.2 3 3"/>',
@@ -7984,10 +9420,25 @@ function invSetNotice(text, isError) {
   invNoticeEl?.classList.toggle('error', Boolean(isError));
 }
 
+function setInvMissingMode(missing, message = '') {
+  const inventoryView = document.getElementById('view-inventory');
+  const assistantView = document.getElementById('view-assistant');
+  const inventoryGuide = document.getElementById('invMissingGuide');
+  const assistantGuide = document.getElementById('assistantMissingGuide');
+  inventoryView?.classList.toggle('inv-missing-mode', missing);
+  assistantView?.classList.toggle('inv-missing-mode', missing);
+  if (inventoryGuide) inventoryGuide.hidden = !missing;
+  if (assistantGuide) assistantGuide.hidden = !missing;
+  const detail = missing ? (message || '未检测到 AlecaFrame 的 lastData.dat，请先安装并运行 AlecaFrame。') : '';
+  document.querySelectorAll('[data-inv-missing-error]').forEach((el) => {
+    el.textContent = detail;
+  });
+}
+
 async function updateInvStatus() {
   if (!window.api?.inventoryStatus) {
     invSetNotice('当前环境不支持读取本地库存文件。', true);
-    return;
+    return null;
   }
   try {
     const status = await window.api.inventoryStatus();
@@ -8001,8 +9452,10 @@ async function updateInvStatus() {
       ? `数据目录快照：${invFormatTime(status.cacheMtimeMs)}`
       : '数据目录暂无库存快照');
     invSetNotice(parts.join(' · '), !status.sourceExists);
+    return status;
   } catch {
     invSetNotice('读取 AlecaFrame 状态失败。', true);
+    return null;
   }
 }
 
@@ -8032,12 +9485,14 @@ function renderInvOverview(data) {
 
 function renderInvTabs() {
   if (!invTabsEl) return;
+  syncInvSortOptions();
   invTabsEl.textContent = '';
   const tabs = invState.data?.tabs || [
     { key: 'all', label: '全部物品', en: 'All items', count: 0 },
     { key: 'primeparts', label: 'Prime部件', en: 'Prime Parts', count: 0 },
     { key: 'relics', label: '遗物', en: 'Relics', count: 0 },
     { key: 'mods', label: 'MOD', en: 'Mods', count: 0 },
+    { key: 'rivens', label: '紫卡', en: 'Rivens', count: 0 },
     { key: 'arcanes', label: '赋能', en: 'Arcanes', count: 0 },
     { key: 'misc', label: '杂项', en: 'Misc', count: 0 },
     { key: 'sets', label: '套装', en: 'Sets', count: 0 },
@@ -8061,15 +9516,27 @@ function renderInvTabs() {
     btn.append(icon, label, count);
     btn.addEventListener('click', () => {
       invState.tab = tab.key;
-      invState.shown = INV_PAGE_SIZE;
+      invState.page = 1;
       renderInvTabs();
       renderInvFilterPanel();
       renderInvList();
       updateInvPriceInfo();
       maybeFetchInvPrices();
+      if (tab.key === 'rivens' && !wfmRivenLoaded && !wfmRivenLoading) loadWfmRiven(false);
     });
     invTabsEl.appendChild(btn);
   }
+}
+
+function invPageBounds(total) {
+  const pageCount = Math.max(1, Math.ceil(total / INV_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(invState.page) || 1), pageCount);
+  return { page, pageCount, start: (page - 1) * INV_PAGE_SIZE, end: page * INV_PAGE_SIZE };
+}
+
+function invPageSlice(list) {
+  const { start, end } = invPageBounds(list.length);
+  return list.slice(start, end);
 }
 
 function invPriceSlugs(all = false) {
@@ -8079,13 +9546,39 @@ function invPriceSlugs(all = false) {
   const priceSort = invState.sort === 'price-desc' || invState.sort === 'price-asc';
   const includeSets = all || priceSort || invState.tab === 'sets';
   const includeParts = all || priceSort || invState.tab === 'primeparts';
+  const includeRankable = all || priceSort || ['mods', 'arcanes', 'all', 'tradable'].includes(invState.tab);
   if (includeSets) {
     for (const s of (data.sets || [])) if (s.slug) slugs.add(s.slug);
   }
   if (includeParts) {
     for (const r of (data.records || [])) if (r.prime && r.isPart && r.slug) slugs.add(r.slug);
   }
+  if (includeRankable) {
+    // MOD / 赋能按当前页可见卡片懒加载价格，避免一次性请求上百个物品；刷新全部时再取全量
+    const list = all ? (data.records || []) : invPageSlice(getInvFilteredRecords());
+    for (const r of list) {
+      if ((r.tab === 'mods' || r.tab === 'arcanes') && r.slug) slugs.add(r.slug);
+    }
+  }
+  const includeRelicRare = all || priceSort || ['relics', 'all', 'tradable'].includes(invState.tab)
+    || invState.sort === 'rare-price-desc' || invState.sort === 'rare-price-asc';
+  if (includeRelicRare) {
+    const list = all ? (data.records || []) : invPageSlice(getInvFilteredRecords());
+    for (const r of list) {
+      if (r.tab === 'relics' && r.rareReward?.slug) slugs.add(r.rareReward.slug);
+    }
+  }
   return [...slugs];
+}
+
+function invPriceTargets(slugs) {
+  const maxRankBySlug = new Map();
+  for (const r of (invState.data?.records || [])) {
+    if (!r?.slug || (r.tab !== 'mods' && r.tab !== 'arcanes')) continue;
+    const maxRank = Number(r.maxRank) || 0;
+    if (maxRank > (maxRankBySlug.get(r.slug) || 0)) maxRankBySlug.set(r.slug, maxRank);
+  }
+  return slugs.map((slug) => ({ slug, maxRank: maxRankBySlug.get(slug) || 0 }));
 }
 
 function updateInvPriceInfo() {
@@ -8106,6 +9599,7 @@ function scheduleInvPriceRender() {
   invPriceRenderTimer = setTimeout(() => {
     invPriceRenderTimer = 0;
     renderInvList();
+    renderInvAssistant();
   }, 250);
 }
 
@@ -8117,8 +9611,10 @@ async function fetchInvPrices(force = false, all = false) {
   invState.priceProgress = { fetched: 0, total: slugs.length };
   updateInvPriceInfo();
   if (btnInvPrices) btnInvPrices.disabled = true;
+  if (invAssistantRefreshBtn) invAssistantRefreshBtn.disabled = true;
+  renderInvAssistant();
   try {
-    const res = await window.api.inventoryPrices(slugs, force);
+    const res = await window.api.inventoryPrices(invPriceTargets(slugs), force);
     if (res?.items) invState.prices = { ...invState.prices, ...res.items };
   } catch (err) {
     showToast(`交易价格获取失败：${err?.message || err}`, 'error');
@@ -8127,15 +9623,33 @@ async function fetchInvPrices(force = false, all = false) {
     invState.priceProgress = null;
     updateInvPriceInfo();
     renderInvList();
+    renderInvAssistant();
     if (btnInvPrices) btnInvPrices.disabled = false;
+    if (invAssistantRefreshBtn) invAssistantRefreshBtn.disabled = false;
+    if (invState.pendingPriceCheck) {
+      invState.pendingPriceCheck = false;
+      maybeFetchInvPrices();
+    }
   }
 }
 
 function maybeFetchInvPrices() {
-  if (!window.api?.inventoryPrices || invState.priceLoading) return;
+  if (!window.api?.inventoryPrices) return;
+  if (invState.priceLoading) {
+    invState.pendingPriceCheck = true;
+    return;
+  }
   const slugs = invPriceSlugs();
   if (!slugs.length) return;
-  const stale = slugs.some((s) => !invState.prices[s]?.updatedAt);
+  const stale = invPriceTargets(slugs).some(({ slug, maxRank }) => {
+    const entry = invState.prices[slug];
+    if (!entry?.updatedAt) return true;
+    if (Number(maxRank) > 0) {
+      const rp = entry.rankPrices;
+      return !rp || !rp['0'] || !rp[String(maxRank)] || Number(entry.maxRank) !== Number(maxRank);
+    }
+    return false;
+  });
   if (stale) fetchInvPrices(false, false);
 }
 
@@ -8145,6 +9659,7 @@ if (window.api?.onInventoryPriceProgress) {
     invState.priceProgress = { fetched, total };
     updateInvPriceInfo();
     scheduleInvPriceRender();
+    updateInvRelicModalPrices();
   });
 }
 
@@ -8189,7 +9704,8 @@ function renderInvFilterPanel() {
   }
   invFilterPanelEl?.querySelectorAll('.inv-filter-group').forEach((group) => {
     const key = group.dataset.group;
-    const disabled = (key === 'myorder' && !canMyOrders) || invState.tab === 'sets';
+    const disabled = (key === 'myorder' && !canMyOrders)
+      || invState.tab === 'sets' || invState.tab === 'rivens';
     group.classList.toggle('disabled', disabled);
     group.querySelectorAll('button').forEach((btn) => {
       btn.disabled = disabled;
@@ -8217,12 +9733,264 @@ function invPassesFilters(r) {
   if (f.parttype === 'nonprime' && r.prime) return false;
   if (f.set === 'complete' && !r.setComplete) return false;
   if (f.set === 'incomplete' && r.setComplete) return false;
+  if (f.modrank === 'max' || f.modrank === 'notmax') {
+    const maxRank = Number(r.maxRank) || 0;
+    if ((r.tab !== 'mods' && r.tab !== 'arcanes') || maxRank <= 0) return false;
+    const isMax = (Number(r.rank) || 0) >= maxRank;
+    if (f.modrank === 'max' && !isMax) return false;
+    if (f.modrank === 'notmax' && isMax) return false;
+  }
   return true;
 }
 
 function invPriceOf(entry) {
-  return Number(entry?.slug && invState.prices[entry.slug]?.minSell) || 0;
+  const priceEntry = entry?.slug ? invState.prices[entry.slug] : null;
+  if (!priceEntry) return 0;
+  const maxRank = Number(entry.maxRank) || 0;
+  if (maxRank > 0 && priceEntry.rankPrices) {
+    const own = priceEntry.rankPrices[String(Number(entry.rank) || 0)];
+    if (Number(own?.minSell) > 0) return Number(own.minSell);
+    const zero = priceEntry.rankPrices['0'];
+    if (Number(zero?.minSell) > 0) return Number(zero.minSell);
+  }
+  return Number(priceEntry.minSell) || 0;
 }
+
+// ---------- 我的库存：经营助手 ----------
+const INV_ASSISTANT_KEY = 'xuanluo.invAssistantCollapsed';
+let invAssistantTypeFilter = 'all';
+let invAssistantRankFilter = 'all';
+let invAssistantMinExtra = 1;
+
+function invAdviceCategory(record) {
+  if (record.prime && record.isPart) return 'prime';
+  if (record.tab === 'mods') return 'mods';
+  if (record.tab === 'arcanes') return 'arcanes';
+  return 'other';
+}
+
+function computeInvAssistantData() {
+  const records = invState.data?.records || [];
+  const minExtra = Math.max(1, Math.floor(Number(invAssistantMinExtra) || 1));
+  const typeFilter = invAssistantTypeFilter || 'all';
+  const rankFilter = invAssistantRankFilter || 'all';
+  let value = 0;
+  let priced = 0;
+  let tradable = 0;
+  const advice = [];
+  for (const r of records) {
+    if (!r.slug) continue;
+    tradable += 1;
+    const unit = invPriceOf(r);
+    if (!(unit > 0)) continue;
+    priced += 1;
+    const count = Math.max(0, Number(r.count) || 0);
+    value += unit * count;
+    if (count <= 0) continue;
+    // 至少保留 1 个（Prime 套装部件同时保留套装所需数量），只推荐真正多出来的部分
+    const keep = Math.max(1, Number(r.needed) || 1);
+    const extra = count - keep;
+    if (extra < minExtra) continue;
+    const category = invAdviceCategory(r);
+    if (typeFilter !== 'all' && category !== typeFilter) continue;
+    if (rankFilter !== 'all') {
+      const maxRank = Number(r.maxRank) || 0;
+      if ((r.tab !== 'mods' && r.tab !== 'arcanes') || maxRank <= 0) continue;
+      const isMax = (Number(r.rank) || 0) >= maxRank;
+      if (rankFilter === 'max' && !isMax) continue;
+      if (rankFilter === 'notmax' && isMax) continue;
+    }
+    advice.push({
+      record: r,
+      unit,
+      sellCount: extra,
+      total: unit * extra,
+      reason: r.surplus > 0 ? '多余' : '重复',
+      category,
+      unmasteredPart: Boolean(r.prime && r.isPart && !r.resultMastered),
+    });
+  }
+  advice.sort((a, b) => b.total - a.total || b.unit - a.unit);
+  return {
+    value,
+    priced,
+    tradable,
+    minExtra,
+    unmasteredTotal: advice.filter((a) => a.unmasteredPart).length,
+    advice: advice.slice(0, 60),
+    adviceTotal: advice.length,
+  };
+}
+
+function renderInvAssistant() {
+  if (!invAssistantEl) return;
+  const data = invState.data;
+  if (!data) {
+    invAssistantEl.hidden = true;
+    return;
+  }
+  invAssistantEl.hidden = false;
+  const s = data.summary || {};
+  const stats = computeInvAssistantData();
+
+  if (invAssistantSubEl) {
+    invAssistantSubEl.textContent = invState.priceLoading
+      ? '正在获取交易价格，估值与推荐会随价格实时更新…'
+      : `按已获取的在线最低卖价估算，当前覆盖 ${invFormatNumber(stats.priced)} / ${invFormatNumber(stats.tradable)} 种可交易物品`;
+  }
+
+  if (invAssistantStatsEl) {
+    invAssistantStatsEl.textContent = '';
+    const addStat = (label, value, sub, opts = {}) => {
+      const box = document.createElement('div');
+      box.className = `inv-assist-stat${opts.highlight ? ' highlight' : ''}`;
+      const l = document.createElement('span');
+      l.textContent = label;
+      const b = document.createElement('b');
+      b.textContent = value;
+      box.append(l, b);
+      if (sub) {
+        const em = document.createElement('em');
+        em.textContent = sub;
+        if (opts.cls) em.className = opts.cls;
+        box.appendChild(em);
+      }
+      if (opts.title) box.title = opts.title;
+      invAssistantStatsEl.appendChild(box);
+    };
+    addStat(
+      '已估价库存价值',
+      `${invFormatNumber(Math.round(stats.value))} 白金`,
+      '按已获取在线最低卖价估算',
+      {
+        highlight: true,
+        title: '按已获取的在线最低卖价 × 持有数量估算，仅供参考，非实际成交价',
+      },
+    );
+    addStat('价格覆盖', `${invFormatNumber(stats.priced)} / ${invFormatNumber(stats.tradable)}`, '已获取卖价的可交易种类');
+    addStat('杜卡德总值', invFormatNumber(s.totalDucats), `可安全上架 ${invFormatNumber(s.safeToSell)} 件`);
+    addStat(
+      '推荐出售',
+      `${invFormatNumber(stats.adviceTotal)} 项`,
+      `多余 ≥ ${stats.minExtra} 个 · 库存保留至少 1 个`,
+    );
+  }
+
+  if (invSellAdviceEl) {
+    invSellAdviceEl.textContent = '';
+    if (invAdviceHintEl) {
+      invAdviceHintEl.textContent = stats.adviceTotal
+        ? `共 ${stats.adviceTotal} 条${stats.unmasteredTotal ? `（含未满精通部件 ${stats.unmasteredTotal} 项）` : ''} · 库存保留至少 1 个 · 按潜在收益排序`
+        : (stats.priced > 0 ? `暂无多余 ≥ ${stats.minExtra} 个的物品` : '先刷新交易价格后生成');
+    }
+    if (!stats.advice.length) {
+      const empty = document.createElement('div');
+      empty.className = 'inv-advice-empty';
+      empty.textContent = stats.priced > 0
+        ? `当前筛选下暂无可出售物品（至少保留 1 个，多余不少于 ${stats.minExtra} 个）`
+        : '请先点击「刷新价格并估值」获取卖价';
+      invSellAdviceEl.appendChild(empty);
+    } else {
+      for (const a of stats.advice) {
+        const r = a.record;
+        const row = document.createElement('div');
+        row.className = 'inv-advice-item';
+        const top = document.createElement('div');
+        top.className = 'inv-advice-top';
+        const name = document.createElement('span');
+        name.className = 'inv-advice-name';
+        name.textContent = r.name;
+        name.title = `${r.name} · 持有 ${invFormatNumber(r.count)} · 可出售 ${invFormatNumber(a.sellCount)}（保留至少 1 个）· 单价 ${invFormatNumber(a.unit)} 白金`;
+        const tag = document.createElement('span');
+        tag.className = 'inv-advice-tag';
+        tag.textContent = a.reason;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'inv-advice-btn';
+        btn.textContent = '上架';
+        btn.addEventListener('click', () => {
+          openWfmCreateModal({
+            slug: r.slug,
+            name: r.name,
+            quantity: a.sellCount,
+            rank: (r.tab === 'mods' || r.tab === 'arcanes') ? r.rank : undefined,
+          });
+        });
+        top.append(name, tag);
+        if (a.unmasteredPart) {
+          const flag = document.createElement('span');
+          flag.className = 'inv-advice-flag';
+          flag.textContent = '未满精通';
+          flag.title = '该部件对应的装备尚未精通，建议至少保留一套用于制作';
+          top.appendChild(flag);
+        }
+        top.appendChild(btn);
+        const meta = document.createElement('div');
+        meta.className = 'inv-advice-meta';
+        const addMetric = (label, value, cls = '') => {
+          const span = document.createElement('span');
+          span.className = `inv-advice-metric${cls ? ` ${cls}` : ''}`;
+          span.appendChild(document.createTextNode(`${label} `));
+          const b = document.createElement('b');
+          b.textContent = value;
+          span.appendChild(b);
+          meta.appendChild(span);
+        };
+        addMetric('单价', `${invFormatNumber(a.unit)} 白金`);
+        addMetric('数量', invFormatNumber(a.sellCount));
+        addMetric('合计', `${invFormatNumber(a.total)} 白金`, 'total');
+        meta.lastElementChild.title = `预计 ${a.sellCount} 件 × ${invFormatNumber(a.unit)} 白金`;
+        row.append(top, meta);
+        invSellAdviceEl.appendChild(row);
+      }
+    }
+  }
+}
+
+function applyInvAssistantCollapsed(collapsed) {
+  invAssistantEl?.classList.toggle('collapsed', collapsed);
+  if (invAssistantToggleBtn) invAssistantToggleBtn.textContent = collapsed ? '展开' : '收起';
+}
+
+try {
+  applyInvAssistantCollapsed(localStorage.getItem(INV_ASSISTANT_KEY) === '1');
+} catch {
+  // ignore
+}
+
+invAssistantToggleBtn?.addEventListener('click', () => {
+  const collapsed = !invAssistantEl?.classList.contains('collapsed');
+  applyInvAssistantCollapsed(collapsed);
+  try {
+    localStorage.setItem(INV_ASSISTANT_KEY, collapsed ? '1' : '0');
+  } catch {
+    // ignore
+  }
+});
+invAssistantRefreshBtn?.addEventListener('click', () => fetchInvPrices(true, true));
+invAdviceFiltersEl?.addEventListener('click', (e) => {
+  const rankBtn = e.target.closest('[data-rank]');
+  if (rankBtn) {
+    invAssistantRankFilter = rankBtn.dataset.rank || 'all';
+    invAdviceFiltersEl.querySelectorAll('[data-rank]').forEach((b) => b.classList.toggle('active', b === rankBtn));
+    renderInvAssistant();
+    return;
+  }
+  const btn = e.target.closest('[data-type]');
+  if (!btn) return;
+  invAssistantTypeFilter = btn.dataset.type || 'all';
+  invAdviceFiltersEl.querySelectorAll('[data-type]').forEach((b) => b.classList.toggle('active', b === btn));
+  renderInvAssistant();
+});
+function syncInvAdviceMinExtra(normalizeInput = false) {
+  const raw = invAdviceMinExtraEl ? Number(invAdviceMinExtraEl.value) : invAssistantMinExtra;
+  const value = Math.max(1, Math.min(9999, Math.floor(Number.isFinite(raw) ? raw : 1)));
+  invAssistantMinExtra = value;
+  if (normalizeInput && invAdviceMinExtraEl) invAdviceMinExtraEl.value = String(value);
+  renderInvAssistant();
+}
+invAdviceMinExtraEl?.addEventListener('input', () => syncInvAdviceMinExtra(false));
+invAdviceMinExtraEl?.addEventListener('change', () => syncInvAdviceMinExtra(true));
 
 function invComparePrice(a, b, desc) {
   const pa = invPriceOf(a);
@@ -8233,6 +10001,36 @@ function invComparePrice(a, b, desc) {
     return (desc ? pb - pa : pa - pb) || a.name.localeCompare(b.name, 'zh-CN');
   }
   return a.name.localeCompare(b.name, 'zh-CN');
+}
+
+function invRareRewardPrice(r) {
+  const slug = r?.rareReward?.slug;
+  if (!slug) return 0;
+  return Number(invState.prices[slug]?.minSell) || 0;
+}
+
+function invCompareRareRewardPrice(a, b, desc) {
+  const pa = invRareRewardPrice(a);
+  const pb = invRareRewardPrice(b);
+  if (pa > 0 || pb > 0) {
+    if (!(pa > 0)) return 1;
+    if (!(pb > 0)) return -1;
+    return (desc ? pb - pa : pa - pb) || a.name.localeCompare(b.name, 'zh-CN');
+  }
+  return a.name.localeCompare(b.name, 'zh-CN');
+}
+
+function syncInvSortOptions() {
+  if (!invSortEl) return;
+  const isRelics = invState.tab === 'relics';
+  invSortEl.querySelectorAll('option[data-relic-only]').forEach((opt) => {
+    opt.hidden = !isRelics;
+    opt.disabled = !isRelics;
+  });
+  if (!isRelics && (invState.sort === 'rare-price-desc' || invState.sort === 'rare-price-asc')) {
+    invState.sort = 'name';
+  }
+  invSortEl.value = invState.sort;
 }
 
 function getInvFilteredRecords() {
@@ -8256,6 +10054,8 @@ function getInvFilteredRecords() {
   if (invState.sort === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
   else if (invState.sort === 'price-desc') filtered.sort((a, b) => invComparePrice(a, b, true));
   else if (invState.sort === 'price-asc') filtered.sort((a, b) => invComparePrice(a, b, false));
+  else if (invState.sort === 'rare-price-desc') filtered.sort((a, b) => invCompareRareRewardPrice(a, b, true));
+  else if (invState.sort === 'rare-price-asc') filtered.sort((a, b) => invCompareRareRewardPrice(a, b, false));
   else if (invState.sort === 'count-desc') filtered.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
   else if (invState.sort === 'count-asc') filtered.sort((a, b) => a.count - b.count || a.name.localeCompare(b.name, 'zh-CN'));
   else if (invState.sort === 'ducats-desc') filtered.sort((a, b) => b.ducats * b.count - a.ducats * a.count || a.name.localeCompare(b.name, 'zh-CN'));
@@ -8283,10 +10083,684 @@ function getInvFilteredSets() {
   return filtered;
 }
 
+// ---------- 我的库存：紫卡 ----------
+const INV_RIVEN_POLARITY_ZH = {
+  madurai: 'Madurai',
+  vazarin: 'Vazarin',
+  naramon: 'Naramon',
+  unairu: 'Unairu',
+  zenurik: 'Zenurik',
+};
+// 紫卡指纹中的词条数值范围 [0, 2^30)
+const INV_RIVEN_VALUE_RANGE = 2 ** 30;
+const INV_RIVEN_PHYSICAL_TAGS = new Set([
+  'WeaponImpactDamageMod',
+  'WeaponSlashDamageMod',
+  'WeaponArmorPiercingDamageMod',
+]);
+
+function invNormalizeName(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '');
+}
+
+// 通过 compat（游戏内唯一名）或名称匹配 WM 裂罅武器，用于获取倾向与武器类型
+function invFindRivenWeapon(riven) {
+  if (!riven) return null;
+  if (riven.compat) {
+    const hit = wfmRivenWeapons.find((weapon) => weapon.gameRef && weapon.gameRef === riven.compat);
+    if (hit) return hit;
+  }
+  const en = invNormalizeName(riven.weaponEnName);
+  if (en) {
+    const hit = wfmRivenWeapons.find((weapon) => invNormalizeName(weapon.nameEn) === en);
+    if (hit) return hit;
+  }
+  const zh = invNormalizeName(riven.weaponName);
+  if (zh) {
+    const hit = wfmRivenWeapons.find((weapon) => invNormalizeName(weapon.name) === zh);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function invRivenBaseValue(type, tag, negative, tables) {
+  let base = tables[tag];
+  if (!Number.isFinite(base)) return null;
+  // 物理伤害词条基础数值修正（与市场实际数值对齐）
+  if (INV_RIVEN_PHYSICAL_TAGS.has(tag)) {
+    if (negative) base = (type === 'melee' || type === 'zaw') ? 0.02 : 0.0133;
+    else if (type === 'pistol' || type === 'kitgun') base = 0.0133;
+  }
+  return base;
+}
+
+// 库存紫卡词条对应 WM 裂罅词条元数据（优先用 gameRef 精确匹配）
+function invRivenAttrMeta(tag, type) {
+  const direct = wfmRivenAttributes.find((attr) => attr.gameRef && attr.gameRef === tag);
+  if (direct) return direct;
+  return wfmRivenAttributes.find((attr) => rvTagForWfmAttr(attr.slug, type) === tag) || null;
+}
+
+function invRivenAttrInfo(entry, type) {
+  const meta = invRivenAttrMeta(entry.tag, type);
+  const rvKey = (meta && rvTagForWfmAttr(meta.slug, type)) || entry.tag;
+  const label = rvLabel(rvKey, type) || meta?.name || entry.tag;
+  return { tag: entry.tag, meta, rvKey, label };
+}
+
+// 解码数值转换为 WM 拍卖数值（百分比为 1 位小数，倍率/距离/时间等为 2 位小数）
+function invRivenWmNumber(rvKey, raw) {
+  const meta = rvStatMeta(rvKey);
+  const kind = meta?.kind || 'percent';
+  const value = rvDisplayNumber(rvKey, raw);
+  const decimals = kind === 'percent' || kind === 'recoil' ? 1 : 2;
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+// 当前词条数值与平均值（随机系数取 1）的偏高/偏低比较
+function invRivenAvgHint(rvKey, raw, avgRaw) {
+  const value = rvDisplayNumber(rvKey, raw);
+  const avg = rvDisplayNumber(rvKey, avgRaw);
+  if (!Number.isFinite(value) || !Number.isFinite(avg)) return null;
+  const diff = value - avg;
+  if (Math.abs(diff) < 0.05) {
+    return { dir: 'even', label: '≈ 均值', title: `数值列表平均值：${avg.toFixed(1)}` };
+  }
+  return diff > 0
+    ? { dir: 'up', label: '↑ 高于均值', title: `数值列表平均值：${avg.toFixed(1)}` }
+    : { dir: 'down', label: '↓ 低于均值', title: `数值列表平均值：${avg.toFixed(1)}` };
+}
+
+function invRivenDecodeOne(entry, ctx, negative) {
+  const { type, disposition, rank, buffs, curses, tables } = ctx;
+  const info = invRivenAttrInfo(entry, type);
+  const base = invRivenBaseValue(type, info.rvKey, negative, tables);
+  const roll = Math.min(1.1, Math.max(0.9, 0.9 + 0.2 * ((Number(entry.value) || 0) / INV_RIVEN_VALUE_RANGE)));
+  if (base === null) {
+    return { ...info, negative, base: null, raw: 0, text: '—', wmValue: null, hint: null };
+  }
+  const raw = rvValue(base, {
+    rank,
+    buffs,
+    curses,
+    roll,
+    negative,
+    disposition,
+  });
+  const avgRaw = rvValue(base, {
+    rank,
+    buffs,
+    curses,
+    roll: 1,
+    negative,
+    disposition,
+  });
+  return {
+    ...info,
+    negative,
+    base,
+    raw,
+    text: rvFormat(info.rvKey, raw),
+    wmValue: invRivenWmNumber(info.rvKey, raw),
+    hint: invRivenAvgHint(info.rvKey, raw, avgRaw),
+  };
+}
+
+function invRivenDecodeAttrs(riven) {
+  const weapon = invFindRivenWeapon(riven);
+  let type = riven?.baseType || 'rifle';
+  if (weapon) type = weapon.group === 'archgun' ? 'archgun' : (weapon.rivenType || type);
+  let disposition = Number(weapon?.disposition);
+  if (!Number.isFinite(disposition) || disposition <= 0) disposition = RV_DISPOSITION;
+  const buffs = riven?.buffs || [];
+  const curses = riven?.curses || [];
+  const ctx = {
+    type,
+    disposition,
+    rank: Number(riven?.rank) || 0,
+    buffs: buffs.length,
+    curses: curses.length,
+    tables: rvStatsForType(type),
+  };
+  return {
+    weapon,
+    type,
+    disposition,
+    positives: buffs.map((entry) => invRivenDecodeOne(entry, ctx, false)),
+    negatives: curses.map((entry) => invRivenDecodeOne(entry, ctx, true)),
+  };
+}
+
+// Heap 算法生成排列，与 WM 创建拍卖页面的名称生成顺序保持一致
+function invRivenPermutations(list) {
+  const arr = list.slice();
+  const len = arr.length;
+  const result = [arr.slice()];
+  const counters = new Array(len).fill(0);
+  let i = 1;
+  while (i < len) {
+    if (counters[i] < i) {
+      const j = i % 2 === 0 ? 0 : counters[i];
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      counters[i] += 1;
+      i = 1;
+      result.push(arr.slice());
+    } else {
+      counters[i] = 0;
+      i += 1;
+    }
+  }
+  return result;
+}
+
+function invRivenNameCandidates(riven) {
+  const weapon = invFindRivenWeapon(riven);
+  let type = riven?.baseType || 'rifle';
+  if (weapon) type = weapon.group === 'archgun' ? 'archgun' : (weapon.rivenType || type);
+  const positives = riven?.buffs || [];
+  if (positives.length < 2 || positives.length > 3) return [];
+  const slugs = positives.map((entry) => invRivenAttrMeta(entry.tag, type)?.slug || '');
+  if (!slugs.length || slugs.some((slug) => !slug)) return [];
+  const metaBySlug = new Map(wfmRivenAttributes.map((attr) => [attr.slug, attr]));
+  const names = [];
+  const seen = new Set();
+  for (const perm of invRivenPermutations(slugs)) {
+    const metas = perm.map((slug) => metaBySlug.get(slug) || {});
+    let name = '';
+    if (perm.length === 2) {
+      const prefix = metas[0].prefix || '';
+      const suffix = (metas[1].suffix || '').toLowerCase();
+      if (prefix && suffix) name = `${prefix}${suffix}`;
+    } else {
+      const prefix0 = metas[0].prefix || '';
+      const prefix1 = (metas[1].prefix || '').toLowerCase();
+      const suffix2 = (metas[2].suffix || '').toLowerCase();
+      if (prefix0 && prefix1 && suffix2) name = `${prefix0}-${prefix1}${suffix2}`;
+    }
+    name = name.toLowerCase();
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+function getInvFilteredRivens() {
+  const rivens = invState.data?.rivens || [];
+  const q = invState.query.trim().toLowerCase();
+  const filtered = rivens.filter((r) => {
+    if (!q) return true;
+    if (invMatchesQuery(r.weaponName, q) || invMatchesQuery(r.weaponEnName, q)
+      || invMatchesQuery(r.modName, q)) return true;
+    if (r.veiled) return false;
+    const decoded = invRivenDecodeAttrs(r);
+    return [...decoded.positives, ...decoded.negatives]
+      .some((attr) => invMatchesQuery(attr.label, q));
+  });
+  const sortName = (a, b) => (a.weaponName || a.modName || '').localeCompare(b.weaponName || b.modName || '', 'zh-CN');
+  if (invState.sort === 'rank-desc') {
+    filtered.sort((a, b) => (Number(b.rank) || 0) - (Number(a.rank) || 0) || sortName(a, b));
+  } else {
+    filtered.sort(sortName);
+  }
+  return filtered;
+}
+
+async function openWfmRivenForInventory(riven) {
+  switchView('wm');
+  openWmPage('riven');
+  await loadWfmRiven(false);
+  const weapon = invFindRivenWeapon(riven);
+  if (!weapon?.slug) {
+    showToast('裂罅市场中未找到对应武器', 'error');
+    return;
+  }
+  const input = document.getElementById('wfmRivenSearch');
+  if (input) input.value = weapon.name || weapon.slug || '';
+  wfmRivenFilter.query = weapon.name || weapon.slug || '';
+  hideWfmRivenSuggestions();
+  selectWfmRivenWeapon(weapon.slug);
+}
+
+const INV_RIVEN_LIST_POLARITY = ['madurai', 'vazarin', 'naramon'];
+let invRivenListCtx = null;
+let invRivenListTradeType = 'direct';
+let invRivenListVisible = true;
+let invRivenListBusy = false;
+let invRivenListSeq = 0;
+
+// 词条匹配键：属性 slug + 正负方向
+function invRivenAttrKeySet(attrs) {
+  const keys = new Set();
+  for (const attr of Array.isArray(attrs) ? attrs : []) {
+    if (!attr?.url_name) continue;
+    keys.add(`${attr.url_name}:${attr.positive === false ? '-' : '+'}`);
+  }
+  return keys;
+}
+
+function invRivenPriceSummary(prices) {
+  const list = prices.filter((price) => Number.isFinite(price) && price > 0).sort((a, b) => a - b);
+  if (!list.length) return null;
+  const mid = Math.floor(list.length / 2);
+  const median = list.length % 2 ? list[mid] : Math.round((list[mid - 1] + list[mid]) / 2);
+  return { count: list.length, min: list[0], median };
+}
+
+function invRivenRefPriceStats(auctions, ownKeyLabels) {
+  const allPrices = [];
+  const groups = new Map();
+  for (const auction of auctions || []) {
+    const price = getWfmRivenPrice(auction);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    allPrices.push(price);
+    if (!ownKeyLabels?.size) continue;
+    const auctionKeys = invRivenAttrKeySet(auction?.item?.attributes);
+    const matched = [];
+    for (const key of ownKeyLabels.keys()) {
+      if (auctionKeys.has(key)) matched.push(key);
+    }
+    if (!matched.length) continue;
+    const groupKey = matched.join('|');
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = { keys: matched, prices: [] };
+      groups.set(groupKey, group);
+    }
+    group.prices.push(price);
+  }
+  const similarGroups = [...groups.values()]
+    .map((group) => ({
+      keys: group.keys,
+      labels: group.keys.map((key) => ownKeyLabels.get(key) || key),
+      stat: invRivenPriceSummary(group.prices),
+    }))
+    .filter((group) => group.stat)
+    .sort((a, b) => b.keys.length - a.keys.length || b.stat.count - a.stat.count);
+  return {
+    all: invRivenPriceSummary(allPrices),
+    groups: similarGroups,
+  };
+}
+
+async function loadInvRivenRefPrice(preview, seq) {
+  const box = document.getElementById('invRivenListRef');
+  if (!box) return;
+  box.hidden = false;
+  box.textContent = '正在获取参考价格…';
+  const slug = preview.weapon.slug;
+  const ownKeyLabels = new Map();
+  [...preview.decoded.positives, ...preview.decoded.negatives].forEach((attr) => {
+    if (!attr.meta?.slug) return;
+    ownKeyLabels.set(`${attr.meta.slug}:${attr.negative ? '-' : '+'}`, attr.label);
+  });
+  let auctions = wfmRivenWeaponCache.get(slug);
+  try {
+    if (!Array.isArray(auctions) || !auctions.length) {
+      auctions = await window.api.wfmRivenAuctionSearch({
+        ...wfmOrderRequestOptions(),
+        weaponUrlName: slug,
+        token: wfmToken || '',
+      });
+      if (Array.isArray(auctions)) wfmRivenWeaponCache.set(slug, auctions.slice());
+    }
+  } catch (err) {
+    if (seq !== invRivenListSeq) return;
+    box.textContent = `参考价格获取失败：${wfmErrorText(err)}`;
+    return;
+  }
+  if (seq !== invRivenListSeq) return;
+  const stats = invRivenRefPriceStats(Array.isArray(auctions) ? auctions : [], ownKeyLabels);
+  box.textContent = '';
+  const buildStatText = (stat) => `最低 ${wfmFormatPlatinum(stat.min)} 白金 · 中位 ${wfmFormatPlatinum(stat.median)} 白金（${stat.count} 条）`;
+  const addLine = (text, extraClass = '') => {
+    const line = document.createElement('div');
+    line.className = `inv-riven-refprice-line${extraClass ? ` ${extraClass}` : ''}`;
+    line.textContent = text;
+    line.title = text;
+    box.appendChild(line);
+  };
+  if (!stats.groups.length) {
+    addLine('相同词条：暂无匹配在售');
+  } else {
+    const maxGroups = 8;
+    stats.groups.slice(0, maxGroups).forEach((group) => {
+      addLine(`相同 ${group.keys.length} 条（${group.labels.join(' + ')}）：${buildStatText(group.stat)}`);
+    });
+    if (stats.groups.length > maxGroups) {
+      addLine(`其余 ${stats.groups.length - maxGroups} 种词条组合已省略`, 'muted');
+    }
+  }
+  addLine(stats.all ? `该武器全部在售：${buildStatText(stats.all)}` : '该武器全部在售：暂无在售', 'all');
+}
+
+function invBuildRivenListing(riven) {
+  const decoded = invRivenDecodeAttrs(riven);
+  const weapon = decoded.weapon;
+  if (!weapon?.slug) return { error: '裂罅市场中未找到对应武器，无法上架' };
+  if (!decoded.positives.length) return { error: '该紫卡缺少正面词条，无法上架' };
+  const polarity = INV_RIVEN_LIST_POLARITY.includes(riven.polarity) ? riven.polarity : '';
+  if (!polarity) return { error: '该紫卡的极性暂不支持自动上架' };
+  const attrs = [];
+  const unmapped = [];
+  const collect = (list, positive) => list.forEach((attr) => {
+    if (!attr.meta?.slug || attr.wmValue === null || !Number.isFinite(attr.wmValue)) {
+      unmapped.push(attr.label);
+      return;
+    }
+    attrs.push({ url_name: attr.meta.slug, positive, value: attr.wmValue });
+  });
+  collect(decoded.positives, true);
+  collect(decoded.negatives, false);
+  if (unmapped.length) return { error: `存在暂不支持自动填写的词条：${unmapped.join('、')}` };
+  const names = invRivenNameCandidates(riven);
+  if (!names.length) return { error: '无法生成裂罅 Mod 名称，请检查词条组合' };
+  return {
+    decoded,
+    weapon,
+    names,
+    attrs,
+    polarity,
+    mastery: Math.min(16, Math.max(7, Number(riven.mr) || 8)),
+    modRank: Math.min(8, Math.max(0, Number(riven.rank) || 0)),
+    reRolls: Math.max(0, Number(riven.rerolls) || 0),
+  };
+}
+
+function closeInvRivenListModal() {
+  const modal = document.getElementById('invRivenListModal');
+  if (modal) modal.classList.remove('open');
+  invRivenListCtx = null;
+  invRivenListBusy = false;
+  invRivenListSeq += 1;
+}
+
+function syncInvRivenListTypeUi() {
+  const direct = invRivenListTradeType === 'direct';
+  const buyoutField = document.getElementById('invRivenListBuyoutField');
+  const repField = document.getElementById('invRivenListRepField');
+  if (buyoutField) buyoutField.style.display = direct ? 'none' : '';
+  if (repField) repField.style.display = direct ? 'none' : '';
+}
+
+async function openInvRivenListingModal(riven) {
+  if (!wfmToken) {
+    showToast('请先登录 Warframe Market 账号', 'error');
+    return;
+  }
+  if (!riven || riven.veiled) {
+    showToast('未揭示的紫卡无法上架', 'error');
+    return;
+  }
+  if (!wfmRivenLoaded) {
+    await loadWfmRiven(false);
+  }
+  const preview = invBuildRivenListing(riven);
+  if (preview.error) {
+    showToast(preview.error, 'error');
+    if (preview.error.includes('未找到对应武器')) {
+      // 个别新武器尚未收录时回退到页面内手动发布
+      await window.api?.wfmPrepareAuctionSession?.(wfmToken || '');
+      openWfmAuctionEmbed();
+    }
+    return;
+  }
+  invRivenListCtx = { riven, preview };
+  invRivenListTradeType = 'direct';
+  invRivenListVisible = true;
+  invRivenListBusy = false;
+
+  const summary = document.getElementById('invRivenListSummary');
+  if (summary) {
+    summary.textContent = '';
+    const weaponEl = document.createElement('div');
+    weaponEl.className = 'inv-riven-weapon';
+    weaponEl.textContent = riven.weaponName || preview.weapon.name || '';
+    const subEl = document.createElement('div');
+    subEl.className = 'inv-riven-en';
+    subEl.textContent = [riven.weaponEnName, riven.modName, preview.weapon.slug].filter(Boolean).join(' · ');
+    const attrs = document.createElement('div');
+    attrs.className = 'inv-riven-attrs';
+    [...preview.decoded.positives, ...preview.decoded.negatives].forEach((attr) => {
+      const chip = document.createElement('span');
+      chip.className = `inv-riven-attr ${attr.negative ? 'neg' : 'pos'}`;
+      chip.textContent = `${attr.text} ${attr.label}`;
+      attrs.appendChild(chip);
+    });
+    const meta = document.createElement('div');
+    meta.className = 'inv-riven-meta';
+    [
+      `段位 ${preview.mastery}`,
+      `等级 ${preview.modRank}`,
+      `循环 ${preview.reRolls}`,
+      INV_RIVEN_POLARITY_ZH[preview.polarity] || preview.polarity,
+    ].forEach((text) => {
+      const chip = document.createElement('span');
+      chip.className = 'inv-riven-chip';
+      chip.textContent = text;
+      meta.appendChild(chip);
+    });
+    summary.append(weaponEl, subEl, attrs, meta);
+  }
+
+  const nameSelect = document.getElementById('invRivenListName');
+  if (nameSelect) {
+    nameSelect.textContent = '';
+    preview.names.forEach((name) => {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      nameSelect.appendChild(option);
+    });
+  }
+  const startInput = document.getElementById('invRivenListStart');
+  const buyoutInput = document.getElementById('invRivenListBuyout');
+  const repInput = document.getElementById('invRivenListRep');
+  if (startInput) startInput.value = '';
+  if (buyoutInput) buyoutInput.value = '';
+  if (repInput) repInput.value = '0';
+  const hint = document.getElementById('invRivenListHint');
+  if (hint) hint.textContent = '已自动填入武器、词条、段位、等级、循环次数与极性，请填写价格后发布。';
+  const submitBtn = document.getElementById('invRivenListSubmit');
+  if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = '发布拍卖';
+  }
+  setWfmCreateSegmented('invRivenListType', invRivenListTradeType);
+  setWfmCreateSegmented('invRivenListVisible', 'true');
+  syncInvRivenListTypeUi();
+  document.getElementById('invRivenListModal')?.classList.add('open');
+  const seq = ++invRivenListSeq;
+  const refBox = document.getElementById('invRivenListRef');
+  if (refBox) {
+    refBox.hidden = true;
+    refBox.textContent = '';
+  }
+  loadInvRivenRefPrice(preview, seq);
+}
+
+async function submitInvRivenListing() {
+  if (invRivenListBusy || !invRivenListCtx) return;
+  const { preview } = invRivenListCtx;
+  const hint = document.getElementById('invRivenListHint');
+  const setHint = (text) => { if (hint) hint.textContent = text; };
+  const startInput = document.getElementById('invRivenListStart');
+  const buyoutInput = document.getElementById('invRivenListBuyout');
+  const repInput = document.getElementById('invRivenListRep');
+  const nameSelect = document.getElementById('invRivenListName');
+  const startingPrice = Number(startInput?.value);
+  if (!Number.isInteger(startingPrice) || startingPrice < 1 || startingPrice > 900000) {
+    setHint('起始价必须是 1 到 900000 之间的整数');
+    return;
+  }
+  const auction = invRivenListTradeType === 'auction';
+  let buyoutPrice = startingPrice;
+  let minimalReputation = 0;
+  if (auction) {
+    buyoutPrice = Number(buyoutInput?.value);
+    if (!Number.isInteger(buyoutPrice) || buyoutPrice < 1 || buyoutPrice > 900000) {
+      setHint('一口价必须是 1 到 900000 之间的整数');
+      return;
+    }
+    if (buyoutPrice < startingPrice) {
+      setHint('一口价不能低于起始价');
+      return;
+    }
+    minimalReputation = Number(repInput?.value || 0);
+    if (!Number.isInteger(minimalReputation) || minimalReputation < 0 || minimalReputation > 999999) {
+      setHint('最低声望必须是 0 到 999999 之间的整数');
+      return;
+    }
+  }
+  const itemName = nameSelect?.value || preview.names[0];
+  if (!preview.names.includes(itemName)) {
+    setHint('请选择有效的裂罅 Mod 名称');
+    return;
+  }
+  const payload = {
+    starting_price: startingPrice,
+    buyout_price: buyoutPrice,
+    minimal_reputation: minimalReputation,
+    visible: invRivenListVisible,
+    note: '',
+    item: {
+      type: 'riven',
+      weapon_url_name: preview.weapon.slug,
+      name: itemName,
+      attributes: preview.attrs,
+      mastery_level: preview.mastery,
+      mod_rank: preview.modRank,
+      re_rolls: preview.reRolls,
+      polarity: preview.polarity,
+    },
+  };
+  const submitBtn = document.getElementById('invRivenListSubmit');
+  invRivenListBusy = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = '发布中…';
+  }
+  setHint('');
+  try {
+    await window.api.wfmCreateRivenAuction(payload, wfmToken, wfmOrderRequestOptions());
+    closeInvRivenListModal();
+    showToast('紫卡拍卖已发布', 'success');
+  } catch (err) {
+    invRivenListBusy = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '发布拍卖';
+    }
+    const message = err?.message || '发布失败，请稍后重试';
+    setHint(message);
+    showToast(message, 'error');
+  }
+}
+
+function renderInvRivenCards(filtered) {
+  const frag = document.createDocumentFragment();
+  for (const riven of filtered) {
+    const card = document.createElement('div');
+    card.className = 'inv-riven-card';
+
+    const head = document.createElement('div');
+    head.className = 'inv-riven-head';
+    const title = document.createElement('div');
+    title.className = 'inv-riven-title';
+    const weaponEl = document.createElement('div');
+    weaponEl.className = 'inv-riven-weapon';
+    weaponEl.textContent = riven.veiled
+      ? `${riven.modName} ×${invFormatNumber(riven.count)}`
+      : (riven.weaponName || riven.modName);
+    const subEl = document.createElement('div');
+    subEl.className = 'inv-riven-en';
+    subEl.textContent = riven.veiled
+      ? '未揭示紫卡'
+      : [riven.weaponEnName, riven.modName].filter(Boolean).join(' · ');
+    subEl.title = subEl.textContent;
+    title.append(weaponEl, subEl);
+    head.appendChild(title);
+
+    const actions = document.createElement('div');
+    actions.className = 'inv-riven-actions';
+    let decoded = null;
+    if (!riven.veiled) {
+      decoded = invRivenDecodeAttrs(riven);
+      const marketBtn = document.createElement('button');
+      marketBtn.type = 'button';
+      marketBtn.className = 'inv-trade-btn';
+      marketBtn.textContent = '裂罅市场 →';
+      marketBtn.title = '在 WM 裂罅市场中查看此武器的拍卖';
+      marketBtn.addEventListener('click', () => openWfmRivenForInventory(riven));
+      actions.appendChild(marketBtn);
+      const uploadBtn = document.createElement('button');
+      uploadBtn.type = 'button';
+      uploadBtn.className = 'inv-trade-btn';
+      uploadBtn.textContent = '上架 →';
+      uploadBtn.title = '自动填入该紫卡信息并发布拍卖';
+      uploadBtn.addEventListener('click', () => openInvRivenListingModal(riven));
+      actions.appendChild(uploadBtn);
+    }
+    head.appendChild(actions);
+    card.appendChild(head);
+
+    if (decoded) {
+      const attrs = document.createElement('div');
+      attrs.className = 'inv-riven-attrs';
+      [...decoded.positives, ...decoded.negatives].forEach((attr, index) => {
+        const isNeg = index >= decoded.positives.length;
+        const line = document.createElement('span');
+        line.className = `inv-riven-attr ${isNeg ? 'neg' : 'pos'}`;
+        const text = document.createElement('span');
+        text.className = 'inv-riven-attr-text';
+        text.textContent = `${attr.text} ${attr.label}`;
+        line.appendChild(text);
+        if (attr.hint) {
+          const hint = document.createElement('em');
+          hint.className = `inv-riven-attr-hint ${attr.hint.dir}`;
+          hint.textContent = attr.hint.label;
+          hint.title = attr.hint.title;
+          line.appendChild(hint);
+        }
+        line.title = text.textContent;
+        attrs.appendChild(line);
+      });
+      if (!attrs.childElementCount) {
+        const empty = document.createElement('span');
+        empty.className = 'inv-riven-attr-empty';
+        empty.textContent = '无词条';
+        attrs.appendChild(empty);
+      }
+      card.appendChild(attrs);
+
+      const meta = document.createElement('div');
+      meta.className = 'inv-riven-meta';
+      const parts = [
+        `段位 ${riven.mr || '—'}`,
+        `等级 ${riven.rank ?? 0}`,
+        `循环 ${riven.rerolls ?? 0}`,
+      ];
+      if (riven.polarity) parts.push(INV_RIVEN_POLARITY_ZH[riven.polarity] || riven.polarity);
+      parts.forEach((text) => {
+        const chip = document.createElement('span');
+        chip.className = 'inv-riven-chip';
+        chip.textContent = text;
+        meta.appendChild(chip);
+      });
+      card.appendChild(meta);
+    }
+
+    frag.appendChild(card);
+  }
+  invListEl.appendChild(frag);
+}
+
 function renderInvSetCards(filtered) {
   const frag = document.createDocumentFragment();
   const iconTasks = [];
-  for (const set of filtered.slice(0, invState.shown)) {
+  for (const set of filtered) {
     const card = document.createElement('div');
     card.className = 'inv-set-card';
 
@@ -8359,11 +10833,9 @@ function renderInvSetCards(filtered) {
       trade.type = 'button';
       trade.className = 'inv-trade-btn';
       trade.textContent = '交易 →';
-      trade.title = '在 WM 中查看此套装订单';
+      trade.title = '上架此套装订单';
       trade.addEventListener('click', () => {
-        switchView('wm');
-        openWmPage('market');
-        selectWfmItem(set.slug);
+        openWfmCreateModal({ slug: set.slug, name: set.name, quantity: set.completeCopies });
       });
       right.appendChild(trade);
     }
@@ -8374,7 +10846,7 @@ function renderInvSetCards(filtered) {
     parts.className = 'inv-set-parts-grid';
     for (const p of set.parts) {
       const tile = document.createElement('div');
-      tile.className = `inv-set-part${p.count >= p.need ? ' ok' : ''}`;
+      tile.className = `inv-set-part${p.count >= p.need ? ' ok' : ''}${p.count === 0 ? ' missing' : ''}`;
       const pIcon = document.createElement('div');
       pIcon.className = 'inv-set-part-icon';
       if (p.imageName) {
@@ -8424,12 +10896,202 @@ async function applyInvIcon(img, item) {
   if (item.icon) enqueueWfmImg(img, item.icon);
 }
 
+// ---------- 遗物详情弹窗 ----------
+const INV_RELIC_RARITY = {
+  Common: { label: '普通', cls: 'common', order: 2 },
+  Uncommon: { label: '罕见', cls: 'uncommon', order: 1 },
+  Rare: { label: '稀有', cls: 'rare', order: 0 },
+  Legendary: { label: '传说', cls: 'rare', order: 0 },
+};
+let invRelicModalSeq = 0;
+let invRelicModalCtx = null;
+
+function updateInvRelicModalPrices() {
+  const body = document.getElementById('invRelicBody');
+  if (!body || !invRelicModalCtx) return;
+  body.querySelectorAll('[data-relic-slug]').forEach((el) => {
+    const slug = el.dataset.relicSlug;
+    const entry = invState.prices[slug];
+    const price = Number(entry?.minSell) || 0;
+    if (price > 0) {
+      el.classList.add('has');
+      el.textContent = `${invFormatNumber(price)} 白金`;
+      el.title = `在线最低卖价：${invFormatNumber(price)} 白金`;
+    } else if (entry) {
+      el.classList.remove('has');
+      el.textContent = '—';
+      el.title = '暂无在线卖价';
+    }
+  });
+}
+
+function closeInvRelicModal() {
+  document.getElementById('invRelicModal')?.classList.remove('open');
+  invRelicModalSeq += 1;
+  invRelicModalCtx = null;
+}
+
+async function fetchRelicRewardPrices(slugs) {
+  const targets = [...new Set(slugs)].map((slug) => ({ slug, maxRank: 0 }));
+  if (!targets.length || !window.api?.inventoryPrices) return;
+  if (invState.priceLoading) {
+    await new Promise((resolve) => {
+      const timer = setInterval(() => {
+        if (!invState.priceLoading) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 150);
+    });
+  }
+  try {
+    const res = await window.api.inventoryPrices(targets, false);
+    if (res?.items) invState.prices = { ...invState.prices, ...res.items };
+  } catch {
+    // 获取失败时保留已有缓存价格
+  }
+  updateInvRelicModalPrices();
+}
+
+function renderInvRelicModal() {
+  const body = document.getElementById('invRelicBody');
+  if (!body || !invRelicModalCtx) return;
+  const { item, info } = invRelicModalCtx;
+  body.textContent = '';
+
+  const summary = document.createElement('div');
+  summary.className = 'inv-relic-summary';
+  const addChip = (label, value, cls = '') => {
+    const chip = document.createElement('span');
+    chip.className = `inv-relic-chip${cls ? ` ${cls}` : ''}`;
+    chip.appendChild(document.createTextNode(`${label}：`));
+    const b = document.createElement('b');
+    b.textContent = value;
+    chip.appendChild(b);
+    summary.appendChild(chip);
+  };
+  addChip('持有数量', invFormatNumber(item.count || 1));
+  if (Number(item.ducats) > 0) addChip('杜卡德', invFormatNumber(item.ducats));
+  addChip('状态', info.vaulted ? '已入库' : '未入库', info.vaulted ? 'vaulted' : '');
+  addChip('奖励数量', `${(info.rewards || []).length} 项`);
+  body.appendChild(summary);
+
+  const list = document.createElement('div');
+  list.className = 'inv-relic-list';
+  const rewards = [...(info.rewards || [])].sort((a, b) => {
+    const oa = INV_RELIC_RARITY[a.rarity]?.order ?? 2;
+    const ob = INV_RELIC_RARITY[b.rarity]?.order ?? 2;
+    return oa - ob;
+  });
+  const priceSlugs = [];
+  for (const rw of rewards) {
+    const rarity = INV_RELIC_RARITY[rw.rarity] || { label: rw.rarity || '未知', cls: 'common' };
+    const row = document.createElement('div');
+    row.className = 'inv-relic-row';
+
+    const rarityEl = document.createElement('span');
+    rarityEl.className = `inv-relic-rarity ${rarity.cls}`;
+    rarityEl.textContent = rarity.label;
+    rarityEl.title = rw.rarity || '';
+
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'inv-relic-name';
+    const nameEl = document.createElement('b');
+    nameEl.textContent = rw.name || '未知物品';
+    nameEl.title = `${rw.name || ''}${rw.enName ? ` · ${rw.enName}` : ''}`;
+    nameWrap.appendChild(nameEl);
+    if (rw.enName && rw.enName !== rw.name) {
+      const enEl = document.createElement('span');
+      enEl.textContent = rw.enName;
+      nameWrap.appendChild(enEl);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'inv-relic-meta';
+    const chance = document.createElement('span');
+    chance.className = 'inv-relic-chance';
+    chance.textContent = `${Number(rw.chance) || 0}%`;
+    meta.appendChild(chance);
+    if (Number(rw.ducats) > 0) {
+      const du = document.createElement('span');
+      du.className = 'inv-relic-ducat';
+      du.textContent = `杜卡德 ${invFormatNumber(rw.ducats)}`;
+      meta.appendChild(du);
+    }
+
+    const price = document.createElement('span');
+    price.className = 'inv-relic-price';
+    if (rw.slug) {
+      price.dataset.relicSlug = rw.slug;
+      const entry = invState.prices[rw.slug];
+      const val = Number(entry?.minSell) || 0;
+      if (val > 0) {
+        price.classList.add('has');
+        price.textContent = `${invFormatNumber(val)} 白金`;
+        price.title = `在线最低卖价：${invFormatNumber(val)} 白金`;
+      } else if (entry) {
+        price.textContent = '—';
+        price.title = '暂无在线卖价';
+      } else {
+        price.textContent = '价格获取中…';
+        price.title = '正在获取在线最低卖价';
+        priceSlugs.push(rw.slug);
+      }
+    } else {
+      price.textContent = '—';
+      price.title = '该物品无市场交易报价';
+    }
+    row.append(rarityEl, nameWrap, meta, price);
+    list.appendChild(row);
+  }
+  body.appendChild(list);
+  if (priceSlugs.length) fetchRelicRewardPrices(priceSlugs);
+}
+
+async function openInvRelicModal(item) {
+  if (!item || !window.api?.inventoryRelicInfo) return;
+  const modal = document.getElementById('invRelicModal');
+  const titleEl = document.getElementById('invRelicTitle');
+  const body = document.getElementById('invRelicBody');
+  if (!modal || !body) return;
+  const seq = ++invRelicModalSeq;
+  invRelicModalCtx = { item, info: null };
+  if (titleEl) titleEl.textContent = item.name || '遗物详情';
+  body.textContent = '';
+  const loading = document.createElement('div');
+  loading.className = 'inv-relic-loading';
+  loading.textContent = '正在读取遗物奖励…';
+  body.appendChild(loading);
+  modal.classList.add('open');
+  let info;
+  try {
+    info = await window.api.inventoryRelicInfo(item.itemType);
+  } catch (err) {
+    if (seq !== invRelicModalSeq) return;
+    loading.textContent = `读取遗物奖励失败：${err?.message || err}`;
+    return;
+  }
+  if (seq !== invRelicModalSeq) return;
+  if (!info?.ok) {
+    loading.textContent = '未找到该遗物的奖励数据';
+    return;
+  }
+  invRelicModalCtx = { item, info };
+  renderInvRelicModal();
+}
+
 function renderInvCards(filtered) {
   const frag = document.createDocumentFragment();
   const iconTasks = [];
-  for (const item of filtered.slice(0, invState.shown)) {
+  for (const item of filtered) {
     const card = document.createElement('div');
-    card.className = 'inv-item';
+    const rankable = item.tab === 'mods' || item.tab === 'arcanes';
+    const isRelic = item.tab === 'relics';
+    card.className = `${rankable ? 'inv-item inv-item-ranked' : 'inv-item'}${isRelic ? ' inv-item-clickable' : ''}`;
+    if (isRelic) {
+      card.title = '点击查看该遗物可获得的物品和价格';
+      card.addEventListener('click', () => openInvRelicModal(item));
+    }
 
     const icon = document.createElement('div');
     icon.className = 'inv-item-icon';
@@ -8456,14 +11118,59 @@ function renderInvCards(filtered) {
     name.title = `${item.name} · ${item.enName}`;
     card.appendChild(name);
 
+    if (rankable) {
+      const rank = document.createElement('div');
+      rank.className = 'inv-item-rank';
+      const rankValue = Number(item.rank) || 0;
+      const maxRank = Number(item.maxRank) || 0;
+      const rankKind = item.tab === 'arcanes' ? '赋能等级' : 'MOD 等级';
+      rank.appendChild(document.createTextNode('等级：'));
+      const rankVal = document.createElement('b');
+      rankVal.textContent = maxRank > 0 ? `${rankValue} / ${maxRank}` : String(rankValue);
+      rank.appendChild(rankVal);
+      if (maxRank > 0 && rankValue >= maxRank) {
+        rank.classList.add('max');
+        const full = document.createElement('span');
+        full.className = 'inv-item-rank-full';
+        full.textContent = '满级';
+        rank.appendChild(full);
+      }
+      rank.title = maxRank > 0 ? `${rankKind} ${rankValue} / ${maxRank}` : `${rankKind} ${rankValue}`;
+      card.appendChild(rank);
+    }
+
     const qty = document.createElement('div');
     qty.className = 'inv-item-qty';
     qty.appendChild(document.createTextNode(`数量：${invFormatNumber(item.count)}`));
     card.appendChild(qty);
 
-    const showItemPrice = invState.tab === 'primeparts' || Boolean(item.slug && invState.prices[item.slug]?.minSell > 0);
-    const itemPrice = item.slug ? invState.prices[item.slug]?.minSell || 0 : 0;
-    if (item.ducats > 0 || showItemPrice) {
+    if (isRelic && item.rareReward) {
+      const rare = item.rareReward;
+      const rareRow = document.createElement('div');
+      rareRow.className = 'inv-item-ducat inv-item-relic-rare';
+      rareRow.title = `稀有奖励：${rare.name || '未知'}${rare.chance ? `（${rare.chance}%）` : ''}`;
+      rareRow.appendChild(document.createTextNode('稀有物品价格：'));
+      const rarePriceEl = document.createElement('b');
+      const rareEntry = rare.slug ? invState.prices[rare.slug] : null;
+      const rarePrice = Number(rareEntry?.minSell) || 0;
+      if (rarePrice > 0) {
+        rarePriceEl.textContent = `${invFormatNumber(rarePrice)} 白金`;
+      } else if (!rare.slug || rareEntry) {
+        rarePriceEl.textContent = '—';
+      } else {
+        rarePriceEl.textContent = '获取中…';
+        rarePriceEl.classList.add('loading');
+      }
+      rareRow.appendChild(rarePriceEl);
+      card.appendChild(rareRow);
+    }
+
+    const priceEntry = item.slug ? invState.prices[item.slug] : null;
+    const itemPrice = Number(priceEntry?.minSell) || 0;
+    const isRankedCard = rankable && Number(item.maxRank) > 0;
+    const showItemPrice = Boolean(item.slug) && (invState.tab === 'primeparts' || invState.tab === 'arcanes' || invState.tab === 'mods'
+      || itemPrice > 0 || (isRankedCard && Boolean(priceEntry)));
+    if (!isRelic && (item.ducats > 0 || showItemPrice)) {
       const du = document.createElement('div');
       du.className = 'inv-item-ducat';
       if (item.ducats > 0) {
@@ -8475,15 +11182,38 @@ function renderInvCards(filtered) {
       if (showItemPrice) {
         const pv = document.createElement('span');
         pv.className = `inv-item-price${itemPrice > 0 ? ' has' : ''}`;
-        pv.appendChild(document.createTextNode('白金：'));
-        if (itemPrice > 0) {
-          const pvVal = document.createElement('b');
-          pvVal.textContent = invFormatNumber(itemPrice);
-          pv.appendChild(pvVal);
+        if (isRankedCard) {
+          const maxRank = Number(item.maxRank);
+          const rp = priceEntry?.rankPrices || {};
+          const maxPrice = Number(rp[String(maxRank)]?.minSell) || 0;
+          const zeroPrice = Number(rp['0']?.minSell) || 0;
+          const appendRankPrice = (label, value) => {
+            if (pv.childNodes.length) pv.appendChild(document.createTextNode(' · '));
+            pv.appendChild(document.createTextNode(`${label}：`));
+            if (value > 0) {
+              const val = document.createElement('b');
+              val.textContent = invFormatNumber(value);
+              pv.appendChild(val);
+            } else {
+              pv.appendChild(document.createTextNode('—'));
+            }
+            pv.appendChild(document.createTextNode(' 白金'));
+          };
+          pv.classList.add('inv-item-rank-prices');
+          appendRankPrice('满级', maxPrice);
+          appendRankPrice('0级', zeroPrice);
+          pv.title = `满级 ${maxPrice > 0 ? invFormatNumber(maxPrice) : '—'} 白金 · 0级 ${zeroPrice > 0 ? invFormatNumber(zeroPrice) : '—'} 白金（在线最低卖价）`;
         } else {
-          pv.appendChild(document.createTextNode('—'));
+          pv.appendChild(document.createTextNode('白金：'));
+          if (itemPrice > 0) {
+            const pvVal = document.createElement('b');
+            pvVal.textContent = invFormatNumber(itemPrice);
+            pv.appendChild(pvVal);
+          } else {
+            pv.appendChild(document.createTextNode('—'));
+          }
+          pv.title = itemPrice > 0 ? `白金：${invFormatNumber(itemPrice)}（在线最低卖价）` : '白金价格尚未获取';
         }
-        pv.title = itemPrice > 0 ? `白金：${invFormatNumber(itemPrice)}（在线最低卖价）` : '白金价格尚未获取';
         du.appendChild(pv);
       }
       card.appendChild(du);
@@ -8496,11 +11226,15 @@ function renderInvCards(filtered) {
       trade.type = 'button';
       trade.className = 'inv-trade-btn';
       trade.textContent = '交易 →';
-      trade.title = '在 WM 中查看此物品订单';
-      trade.addEventListener('click', () => {
-        switchView('wm');
-        openWmPage('market');
-        selectWfmItem(item.slug);
+      trade.title = '上架此物品订单';
+      trade.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openWfmCreateModal({
+          slug: item.slug,
+          name: item.name,
+          quantity: item.count,
+          rank: item.tab === 'mods' || item.tab === 'arcanes' ? item.rank : undefined,
+        });
       });
       actions.appendChild(trade);
     }
@@ -8531,12 +11265,27 @@ async function loadInvMyOrders() {
   }
 }
 
+function renderInvPager(page, pageCount, total) {
+  if (!invPagerEl) return;
+  invPagerEl.hidden = total <= 0;
+  if (invPageInfoEl) {
+    invPageInfoEl.textContent = total > 0
+      ? `第 ${page} / ${pageCount} 页 · 每页 ${INV_PAGE_SIZE} 项`
+      : '';
+  }
+  if (invPrevBtn) invPrevBtn.disabled = page <= 1;
+  if (invNextBtn) invNextBtn.disabled = page >= pageCount;
+}
+
 function renderInvList() {
   if (!invListEl) return;
   invListEl.className = 'inv-items';
   invListEl.textContent = '';
   const isSets = invState.tab === 'sets';
-  const filtered = isSets ? getInvFilteredSets() : getInvFilteredRecords();
+  const isRivens = invState.tab === 'rivens';
+  const filtered = isSets ? getInvFilteredSets()
+    : isRivens ? getInvFilteredRivens()
+      : getInvFilteredRecords();
   if (invCountEl) invCountEl.textContent = `${invFormatNumber(filtered.length)} 条`;
   if (!filtered.length) {
     const empty = document.createElement('div');
@@ -8547,17 +11296,23 @@ function renderInvList() {
     p.textContent = invState.data ? '试试更换搜索词、分类或筛选条件。' : '点击右上角「刷新库存」读取 AlecaFrame 的库存快照。';
     empty.append(b, p);
     invListEl.appendChild(empty);
-    if (invMoreBtn) invMoreBtn.hidden = true;
+    renderInvPager(1, 1, 0);
     return;
   }
 
+  const bounds = invPageBounds(filtered.length);
+  invState.page = bounds.page;
+  const pageItems = filtered.slice(bounds.start, bounds.end);
   if (isSets) {
     invListEl.className = 'inv-items inv-set-cards';
-    renderInvSetCards(filtered);
+    renderInvSetCards(pageItems);
+  } else if (isRivens) {
+    invListEl.className = 'inv-items inv-riven-cards';
+    renderInvRivenCards(pageItems);
   } else {
-    renderInvCards(filtered);
+    renderInvCards(pageItems);
   }
-  if (invMoreBtn) invMoreBtn.hidden = invState.shown >= filtered.length;
+  renderInvPager(bounds.page, bounds.pageCount, filtered.length);
 }
 
 function prewarmInvIcons(data) {
@@ -8583,13 +11338,23 @@ async function loadInventoryPage(forceRefresh) {
     const result = forceRefresh
       ? await window.api.inventoryRefresh()
       : await window.api.inventoryLoad();
-    if (!result?.ok) {
+    const status = await updateInvStatus();
+    const sourceMissing = Boolean(status && status.sourceExists === false);
+    if (!result?.ok || sourceMissing) {
       invState.data = null;
-      invSetNotice(result?.error || '库存数据读取失败', true);
-      if (forceRefresh) showToast(result?.error || '刷新库存失败', 'error');
+      renderInvAssistant();
+      const missingMsg = sourceMissing
+        ? '未检测到 AlecaFrame 的 lastData.dat，请先安装并运行 AlecaFrame 并完成一次库存同步。'
+        : (result?.error && !/尚未导入/.test(result.error)
+          ? result.error
+          : '未检测到 AlecaFrame 的 lastData.dat，请先安装并运行 AlecaFrame 并完成一次库存同步。');
+      if (!result?.ok) invSetNotice(result?.error || '库存数据读取失败', true);
+      setInvMissingMode(true, missingMsg);
+      if (forceRefresh && !result?.ok) showToast(result?.error || '刷新库存失败', 'error');
     } else {
       invState.data = result;
-      invState.shown = INV_PAGE_SIZE;
+      invState.page = 1;
+      setInvMissingMode(false);
       prewarmInvIcons(result);
       if (window.api?.inventoryPriceCache) {
         try {
@@ -8604,14 +11369,17 @@ async function loadInventoryPage(forceRefresh) {
       renderInvFilterPanel();
       renderInvList();
       updateInvPriceInfo();
+      renderInvAssistant();
       maybeFetchInvPrices();
       if (forceRefresh) {
         showToast(`库存已刷新（${invFormatNumber(result.summary.totalRecords)} 种物品）`, 'success');
       }
     }
-    await updateInvStatus();
   } catch (err) {
+    invState.data = null;
+    renderInvAssistant();
     invSetNotice(`库存读取异常：${err?.message || err}`, true);
+    setInvMissingMode(true, `库存读取异常：${err?.message || err}`);
     if (forceRefresh) showToast(`刷新库存失败：${err?.message || err}`, 'error');
   } finally {
     invState.busy = false;
@@ -8620,6 +11388,16 @@ async function loadInventoryPage(forceRefresh) {
 }
 
 btnInvPrices?.addEventListener('click', () => fetchInvPrices(true, true));
+document.querySelectorAll('[data-inv-missing-refresh]').forEach((btn) => {
+  btn.addEventListener('click', () => loadInventoryPage(true));
+});
+document.querySelectorAll('[data-inv-missing-install]').forEach((btn) => {
+  btn.addEventListener('click', () => window.api?.openExternal?.('https://www.alecaframe.com/'));
+});
+document.getElementById('invRelicClose')?.addEventListener('click', closeInvRelicModal);
+document.getElementById('invRelicModal')?.addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeInvRelicModal();
+});
 invRefreshBtn?.addEventListener('click', () => loadInventoryPage(true));
 document.getElementById('btnOpenInventoryDataDir')?.addEventListener('click', () => window.api?.openDataDir?.());
 btnInvFilters?.addEventListener('click', () => {
@@ -8633,8 +11411,10 @@ btnInvCloseFilters?.addEventListener('click', () => {
 });
 btnInvResetFilters?.addEventListener('click', () => {
   invState.filters = {};
+  invState.page = 1;
   renderInvFilterPanel();
   renderInvList();
+  maybeFetchInvPrices();
 });
 invFilterPanelEl?.addEventListener('click', (e) => {
   const btn = e.target.closest('.inv-filter-opts button');
@@ -8644,26 +11424,32 @@ invFilterPanelEl?.addEventListener('click', (e) => {
   const key = group.dataset.group;
   if (invState.filters[key] === btn.dataset.value) delete invState.filters[key];
   else invState.filters[key] = btn.dataset.value;
-  invState.shown = INV_PAGE_SIZE;
+  invState.page = 1;
   renderInvFilterPanel();
   renderInvList();
+  maybeFetchInvPrices();
 });
 invSearchEl?.addEventListener('input', () => {
   invState.query = invSearchEl.value || '';
-  invState.shown = INV_PAGE_SIZE;
+  invState.page = 1;
   renderInvList();
+  maybeFetchInvPrices();
 });
 invSortEl?.addEventListener('change', () => {
   invState.sort = invSortEl.value || 'name';
-  invState.shown = INV_PAGE_SIZE;
+  invState.page = 1;
   renderInvList();
   updateInvPriceInfo();
   maybeFetchInvPrices();
 });
-invMoreBtn?.addEventListener('click', () => {
-  invState.shown += INV_PAGE_SIZE;
+function gotoInvPage(page) {
+  invState.page = Math.max(1, Number(page) || 1);
   renderInvList();
-});
+  if (invListEl) invListEl.scrollTop = 0;
+  maybeFetchInvPrices();
+}
+invPrevBtn?.addEventListener('click', () => gotoInvPage(invState.page - 1));
+invNextBtn?.addEventListener('click', () => gotoInvPage(invState.page + 1));
 
 // ---------- 启动 ----------
 window.addEventListener('resize', () => {

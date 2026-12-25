@@ -14,7 +14,7 @@ const BASE_WEB_PREFERENCES = {
 function createMainWindow() {
   const win = new BrowserWindow({
     width: 1750,
-    height: 900,
+    height: 920,
     minWidth: 960,
     minHeight: 640,
     frame: false,

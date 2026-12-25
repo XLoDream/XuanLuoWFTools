@@ -295,6 +295,38 @@ async function getMe(token) {
   return request('/me', { token });
 }
 
+async function getMyAuctions(token, options = {}) {
+  if (!token) throw new Error('缺少访问令牌');
+  const data = await requestV1('/profile/auctions', {
+    ...orderOptions(options),
+    token,
+    cookieToken: token,
+  });
+  return Array.isArray(data?.auctions) ? data.auctions : [];
+}
+
+async function updateAuction(id, data, token, options = {}) {
+  if (!token) throw new Error('缺少访问令牌');
+  return requestV1(`/auctions/entry/${encodeURIComponent(id)}`, {
+    ...orderOptions(options),
+    method: 'PUT',
+    token,
+    cookieToken: token,
+    body: data || {},
+  });
+}
+
+async function closeAuction(id, token, options = {}) {
+  if (!token) throw new Error('缺少访问令牌');
+  return requestV1(`/auctions/entry/${encodeURIComponent(id)}/close`, {
+    ...orderOptions(options),
+    method: 'PUT',
+    token,
+    cookieToken: token,
+    body: {},
+  });
+}
+
 let rivenWeaponsCache = null;
 let rivenAttributesCache = null;
 
@@ -305,6 +337,7 @@ function compactRivenWeapon(item) {
   return {
     id: item?.id || '',
     slug: item?.slug || '',
+    gameRef: item?.gameRef || '',
     name: zh.name || en.name || item?.slug || '',
     nameEn: en.name || '',
     rivenType: item?.rivenType || '',
@@ -321,12 +354,16 @@ function compactRivenAttribute(item) {
   const en = i18n.en || {};
   return {
     slug: item?.slug || '',
+    gameRef: item?.gameRef || '',
     name: zh.name || en.name || item?.slug || '',
     nameEn: en.name || '',
     unit: item?.unit || '',
+    prefix: item?.prefix || '',
+    suffix: item?.suffix || '',
     exclusiveTo: Array.isArray(item?.exclusiveTo) ? item.exclusiveTo : [],
     positiveOnly: Boolean(item?.positiveOnly),
     negativeOnly: Boolean(item?.negativeOnly),
+    positiveIsNegative: Boolean(item?.positiveIsNegative),
   };
 }
 
@@ -364,12 +401,102 @@ async function searchRivenAuctions(options = {}) {
   return auctions;
 }
 
+async function createRivenAuction(data, token, options = {}) {
+  if (!token) throw new Error('缺少访问令牌');
+  return requestV1('/auctions/create', {
+    ...orderOptions(options),
+    method: 'POST',
+    token,
+    cookieToken: token,
+    body: data || {},
+  });
+}
+
 async function getRivenMarket(options = {}) {
   const [weapons, attributes] = await Promise.all([
     getRivenWeapons(),
     getRivenAttributes(),
   ]);
   return { weapons, attributes, auctions: [] };
+}
+
+const lichMarketCache = new Map();
+
+function compactLichWeapon(item) {
+  const i18n = item?.i18n || {};
+  const zh = i18n['zh-hans'] || i18n.en || {};
+  const en = i18n.en || {};
+  return {
+    id: item?.id || '',
+    slug: item?.slug || '',
+    gameRef: item?.gameRef || '',
+    name: zh.name || en.name || item?.slug || '',
+    nameEn: en.name || '',
+    reqMasteryRank: item?.reqMasteryRank ?? null,
+    icon: assetUrl(zh.icon || en.icon || ''),
+    thumb: assetUrl(zh.thumb || en.thumb || zh.icon || en.icon || ''),
+  };
+}
+
+function compactLichEphemera(item) {
+  const i18n = item?.i18n || {};
+  const zh = i18n['zh-hans'] || i18n.en || {};
+  const en = i18n.en || {};
+  return {
+    id: item?.id || '',
+    slug: item?.slug || '',
+    animation: item?.animation || '',
+    element: item?.element || '',
+    name: zh.name || en.name || item?.slug || '',
+    nameEn: en.name || '',
+    icon: assetUrl(zh.icon || en.icon || ''),
+  };
+}
+
+function compactLichQuirk(item) {
+  const i18n = item?.i18n || {};
+  const zh = i18n['zh-hans'] || i18n.en || {};
+  const en = i18n.en || {};
+  return {
+    id: item?.id || '',
+    slug: item?.slug || '',
+    group: item?.group || '',
+    name: zh.name || en.name || item?.slug || '',
+    nameEn: en.name || '',
+    icon: assetUrl(zh.icon || en.icon || ''),
+  };
+}
+
+async function getLichMarket(kind) {
+  const type = kind === 'sister' ? 'sister' : 'lich';
+  if (lichMarketCache.has(type)) return lichMarketCache.get(type);
+  const [weapons, ephemeras, quirks] = await Promise.all([
+    request(`/${type}/weapons`),
+    request(`/${type}/ephemeras`),
+    request(`/${type}/quirks`),
+  ]);
+  const data = {
+    type,
+    weapons: (Array.isArray(weapons) ? weapons : []).map(compactLichWeapon),
+    ephemeras: (Array.isArray(ephemeras) ? ephemeras : []).map(compactLichEphemera),
+    quirks: (Array.isArray(quirks) ? quirks : []).map(compactLichQuirk),
+  };
+  lichMarketCache.set(type, data);
+  return data;
+}
+
+async function searchLichAuctions(options = {}) {
+  const type = options.type === 'sister' ? 'sister' : 'lich';
+  const opts = orderOptions(options);
+  if (options.token) opts.cookieToken = options.token;
+  const params = new URLSearchParams();
+  params.set('type', type);
+  params.set('sort_by', options.sortBy === 'price_desc' ? 'price_desc' : 'price_asc');
+  const weaponSlug = String(options.weaponUrlName || '').trim();
+  if (weaponSlug) params.set('weapon_url_name', weaponSlug);
+  console.log('[WM 赤毒/姐妹] 拍卖搜索:', `${API_V1_BASE}/auctions/search?${params.toString()}`);
+  const data = await requestV1(`/auctions/search?${params.toString()}`, opts);
+  return Array.isArray(data?.auctions) ? data.auctions : [];
 }
 
 let presenceSocket = null;
@@ -561,6 +688,9 @@ module.exports = {
   getItemOrders,
   getRecentOrders,
   getMyOrders,
+  getMyAuctions,
+  updateAuction,
+  closeAuction,
   createOrder,
   updateOrder,
   deleteOrder,
@@ -568,6 +698,9 @@ module.exports = {
   getMe,
   getRivenMarket,
   searchRivenAuctions,
+  createRivenAuction,
+  getLichMarket,
+  searchLichAuctions,
   getImage,
   getItemCacheFile,
   openPresence,

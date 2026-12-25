@@ -53,6 +53,10 @@
           <svg viewBox="0 0 24 24"><path d="M3.5 8.5h17v11h-17z" /><path d="M3.5 8.5 6 4.5h12l2.5 4" /><path d="M3.5 13h17" /><path d="M10 13v2.5h4V13" /></svg>
           <span>我的库存</span>
         </button>
+        <button class="nav-item" data-view="assistant">
+          <svg viewBox="0 0 24 24"><path d="M4 19V9" /><path d="M9 19V5" /><path d="M14 19v-7" /><path d="M19 19v-4" /><path d="M3 19h18" /></svg>
+          <span>经营助手</span>
+        </button>
         <button class="nav-item" data-view="tools">
           <svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="11" rx="2" /><path d="M9 8V6.4A1.4 1.4 0 0 1 10.4 5h3.2A1.4 1.4 0 0 1 15 6.4V8" /><path d="M3.5 13h17" /><path d="M10 13v2.2h4V13" /></svg>
           <span>工具箱</span>
@@ -90,6 +94,7 @@
           <div class="sub-label">WM 页面</div>
           <button class="sub-item active" data-wm-page="market">物品交易市场</button>
           <button class="sub-item" data-wm-page="riven">裂罅市场</button>
+          <button class="sub-item" data-wm-page="lich">赤毒 / 姐妹</button>
           <button class="sub-item" data-wm-page="recent">最近订单</button>
           <button class="sub-item" data-wm-page="my">我的订单</button>
           <button class="sub-item" data-wm-page="account">账户设置</button>
@@ -475,6 +480,8 @@
                 <option value="name">按名称</option>
                 <option value="price-desc">按白金从高到低</option>
                 <option value="price-asc">按白金从低到高</option>
+                <option value="rare-price-desc" data-relic-only hidden>稀有物品价格从高到低</option>
+                <option value="rare-price-asc" data-relic-only hidden>稀有物品价格从低到高</option>
                 <option value="ducats-desc">按杜卡德从高到低</option>
                 <option value="count-desc">按数量从多到少</option>
                 <option value="count-asc">按数量从少到多</option>
@@ -544,6 +551,13 @@
                       <button type="button" data-value="incomplete">未集齐套装</button>
                     </div>
                   </div>
+                  <div class="inv-filter-group" data-group="modrank" title="MOD / 赋能等级状态">
+                    <div class="inv-filter-label">MOD / 赋能等级</div>
+                    <div class="inv-filter-opts">
+                      <button type="button" data-value="max">满级</button>
+                      <button type="button" data-value="notmax">未满级</button>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="inv-filter-foot">
@@ -555,8 +569,90 @@
             <div class="inv-items" id="invList">
               <div class="empty"><b>加载中…</b></div>
             </div>
-            <div class="wm-list-footer">
-              <button class="btn-sm" id="invMore" hidden>显示更多</button>
+            <div class="wm-list-footer inv-pager" id="invPager" hidden>
+              <button type="button" class="btn-sm" id="invPrev">← 上一页</button>
+              <span class="inv-page-info" id="invPageInfo">第 1 / 1 页</span>
+              <button type="button" class="btn-sm" id="invNext">下一页 →</button>
+            </div>
+          </div>
+
+          <div class="inv-missing-guide" id="invMissingGuide" hidden>
+            <div class="inv-missing-card">
+              <span class="inv-missing-badge">ALECAFRAME</span>
+              <h2>未检测到 AlecaFrame 库存数据</h2>
+              <p>我的库存与经营助手需要读取 AlecaFrame 生成的本地库存快照。请先安装并运行 AlecaFrame。</p>
+              <ol class="inv-missing-steps">
+                <li>下载并安装 <b>AlecaFrame</b>（Overwolf 平台）。</li>
+                <li>启动 AlecaFrame 与 Warframe，进入游戏并完成一次库存同步。</li>
+                <li>确认 AlecaFrame 已生成 <code>lastData.dat</code> 后，点击下方按钮重新检测。</li>
+              </ol>
+              <p class="inv-missing-error" data-inv-missing-error></p>
+              <div class="inv-missing-actions">
+                <button type="button" class="btn-sm primary" data-inv-missing-refresh>重新检测库存</button>
+                <button type="button" class="btn-sm" data-inv-missing-install>打开 AlecaFrame 官网</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 经营助手 ---------- -->
+        <section class="view" id="view-assistant">
+          <div class="view-head">
+            <div>
+              <h1>库存经营助手</h1>
+              <p>根据库存与市场卖价估算资产价值，并给出优先出售建议。</p>
+            </div>
+          </div>
+
+          <div class="card inv-assistant-card inv-assistant-page" id="invAssistant" hidden>
+            <div class="inv-assistant-head">
+              <div class="inv-assistant-title">
+                <h2>资产估值与出售建议</h2>
+                <p id="invAssistantSub">按已获取的在线最低卖价估算库存价值与出售建议</p>
+              </div>
+              <div class="inv-assistant-actions">
+                <button type="button" class="btn-sm" id="invAssistantRefresh">刷新价格并估值</button>
+                <button type="button" class="btn-sm" id="invAssistantToggle">收起</button>
+              </div>
+            </div>
+            <div class="inv-assistant-stats" id="invAssistantStats"></div>
+            <div class="inv-assistant-body" id="invAssistantBody">
+              <div class="inv-advice-block">
+                <div class="inv-advice-head">
+                  <span>出售推荐 <span id="invAdviceHint"></span></span>
+                  <div class="inv-advice-filters" id="invAdviceFilters">
+                    <button type="button" class="inv-advice-filter-btn active" data-type="all">全部</button>
+                    <button type="button" class="inv-advice-filter-btn" data-type="mods">MOD</button>
+                    <button type="button" class="inv-advice-filter-btn" data-type="arcanes">赋能</button>
+                    <button type="button" class="inv-advice-filter-btn" data-type="prime">Prime部件</button>
+                    <button type="button" class="inv-advice-filter-btn" data-type="other">其他</button>
+                    <span class="inv-advice-filter-sep" aria-hidden="true"></span>
+                    <button type="button" class="inv-advice-filter-btn active" data-rank="all">全部等级</button>
+                    <button type="button" class="inv-advice-filter-btn" data-rank="max">满级</button>
+                    <button type="button" class="inv-advice-filter-btn" data-rank="notmax">未满</button>
+                    <label class="inv-advice-min">多余至少 <input id="invAdviceMinExtra" type="number" min="1" step="1" value="1" /> 个</label>
+                  </div>
+                </div>
+                <div class="inv-advice-list" id="invSellAdvice"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="inv-missing-guide" id="assistantMissingGuide" hidden>
+            <div class="inv-missing-card">
+              <span class="inv-missing-badge">ALECAFRAME</span>
+              <h2>未检测到 AlecaFrame 库存数据</h2>
+              <p>库存经营助手需要读取 AlecaFrame 生成的本地库存快照来估值和推荐出售。请先安装并运行 AlecaFrame。</p>
+              <ol class="inv-missing-steps">
+                <li>下载并安装 <b>AlecaFrame</b>（Overwolf 平台）。</li>
+                <li>启动 AlecaFrame 与 Warframe，进入游戏并完成一次库存同步。</li>
+                <li>确认 AlecaFrame 已生成 <code>lastData.dat</code> 后，点击下方按钮重新检测。</li>
+              </ol>
+              <p class="inv-missing-error" data-inv-missing-error></p>
+              <div class="inv-missing-actions">
+                <button type="button" class="btn-sm primary" data-inv-missing-refresh>重新检测库存</button>
+                <button type="button" class="btn-sm" data-inv-missing-install>打开 AlecaFrame 官网</button>
+              </div>
             </div>
           </div>
         </section>
@@ -625,6 +721,7 @@
               </div>
               <div class="head-actions">
                 <button class="btn-sm primary" id="wfmRivenUploadOrder">紫卡订单上传</button>
+                <button class="btn-sm" id="wfmRivenManage">我的紫卡</button>
                 <button class="btn-sm" id="wfmRivenOpenWeb2" hidden>打开市场页</button>
                 <button class="btn-sm" id="wfmRivenRefreshWeapon" hidden>刷新当前武器</button>
               </div>
@@ -723,8 +820,37 @@
                     </label>
                   </div>
                   <div class="riven-filter-row">
+                    <label class="riven-filter-field">
+                      <span>循环次数</span>
+                      <div class="riven-price-pair">
+                        <input id="wfmRivenMinRerolls" class="wm-input" type="number" min="0" placeholder="最低" />
+                        <i class="riven-price-sep">-</i>
+                        <input id="wfmRivenMaxRerolls" class="wm-input" type="number" min="0" placeholder="最高" />
+                      </div>
+                    </label>
+                  </div>
+                  <div class="riven-filter-field">
+                    <span>负面词条数量</span>
+                    <div class="wm-seg riven-status-seg" id="wfmRivenNegMode">
+                      <button type="button" class="wm-seg-btn active" data-value="all">不限</button>
+                      <button type="button" class="wm-seg-btn" data-value="has">有负面</button>
+                      <button type="button" class="wm-seg-btn" data-value="none">无负面</button>
+                    </div>
+                  </div>
+                  <div class="riven-filter-row">
+                    <label class="riven-filter-field">
+                      <span>排序</span>
+                      <select id="wfmRivenSort" class="wm-select">
+                        <option value="price_desc">价格从高到低</option>
+                        <option value="price_asc">价格从低到高</option>
+                        <option value="latest">最新发布</option>
+                        <option value="rerolls">循环次数从高到低</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="riven-filter-row">
                     <div class="riven-filter-field">
-                      <span>最低 - 最高</span>
+                      <span>价格区间（白金）</span>
                       <div class="riven-price-pair">
                         <input id="wfmRivenMinPrice" class="wm-input" type="number" min="0" placeholder="最低" />
                         <i class="riven-price-sep">-</i>
@@ -741,6 +867,112 @@
                 </div>
                 <div class="wm-order-panel" id="wfmRivenOrderPanel">
                   <div class="empty"><b>搜索武器查看拍卖</b><p>在左侧搜索框输入武器名称，选择武器后显示其裂罅 Mod 拍卖订单。</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wm-page" data-wm-page="lich">
+            <div class="view-head">
+              <div>
+                <h1>赤毒 / 姐妹</h1>
+                <p>浏览 Warframe Market 赤毒玄骸与帕尔沃斯姐妹拍卖，按武器、元素、幻纹与技能筛选。</p>
+              </div>
+              <div class="head-actions">
+                <button class="btn-sm" id="wfmLichOpenWeb" hidden>打开市场页</button>
+                <button class="btn-sm" id="wfmLichRefreshWeapon" hidden>刷新当前武器</button>
+              </div>
+            </div>
+            <div class="wm-notice" id="wfmLichNotice" hidden></div>
+            <div class="wm-market-grid">
+              <div class="card riven-filter-card wfmLich-weapon-card">
+                <div class="card-head">
+                  <h2>武器</h2>
+                  <span class="wm-count" id="wfmLichWeaponCount"></span>
+                </div>
+                <div class="riven-filter-body">
+                  <div class="riven-filter-field">
+                    <span>类型</span>
+                    <div class="wm-seg riven-status-seg" id="wfmLichKind">
+                      <button type="button" class="wm-seg-btn active" data-value="lich">赤毒玄骸</button>
+                      <button type="button" class="wm-seg-btn" data-value="sister">帕尔沃斯姐妹</button>
+                    </div>
+                  </div>
+                  <div class="riven-filter-field riven-search-wrap">
+                    <span>武器搜索</span>
+                    <div class="wm-search-box">
+                      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+                      <input id="wfmLichSearch" class="wm-input" type="text" placeholder="输入武器名称..." autocomplete="off" />
+                    </div>
+                  </div>
+                  <div class="wm-item-list wfmLichWeaponList" id="wfmLichWeaponList">
+                    <div class="empty"><b>加载中…</b></div>
+                  </div>
+                </div>
+              </div>
+              <div class="card wm-order-card">
+                <div class="card-head">
+                  <h2 id="wfmLichOrderTitle">拍卖列表</h2>
+                  <div class="panel-tools">
+                    <span class="wm-count" id="wfmLichCount"></span>
+                    <span class="wm-slug" id="wfmLichOrderSlug"></span>
+                  </div>
+                </div>
+                <div class="wfmLich-toolbar" id="wfmLichToolbar">
+                  <div class="wfmLich-filter-grid">
+                    <label class="wfmLich-field">
+                      <span>元素</span>
+                      <select id="wfmLichElement" class="wm-select wm-select-sm">
+                        <option value="all">全部元素</option>
+                      </select>
+                    </label>
+                    <label class="wfmLich-field">
+                      <span>幻纹</span>
+                      <select id="wfmLichEphemera" class="wm-select wm-select-sm">
+                        <option value="all">不限幻纹</option>
+                        <option value="yes">仅带幻纹</option>
+                        <option value="no">不带幻纹</option>
+                      </select>
+                    </label>
+                    <label class="wfmLich-field">
+                      <span>技能</span>
+                      <select id="wfmLichQuirk" class="wm-select wm-select-sm">
+                        <option value="all">全部技能</option>
+                      </select>
+                    </label>
+                    <label class="wfmLich-field">
+                      <span>排序</span>
+                      <select id="wfmLichSort" class="wm-select wm-select-sm">
+                        <option value="price_asc">价格从低到高</option>
+                        <option value="price_desc">价格从高到低</option>
+                        <option value="latest">最新发布</option>
+                        <option value="damage">伤害加成从高到低</option>
+                      </select>
+                    </label>
+                    <div class="wfmLich-field wfmLich-status-field">
+                      <span>卖家状态</span>
+                      <div class="wm-seg" id="wfmLichStatus">
+                        <button type="button" class="wm-seg-btn active" data-value="all">全部</button>
+                        <button type="button" class="wm-seg-btn" data-value="ingame">游戏中</button>
+                        <button type="button" class="wm-seg-btn" data-value="online">在线</button>
+                        <button type="button" class="wm-seg-btn" data-value="offline">离线</button>
+                      </div>
+                    </div>
+                    <label class="wfmLich-field wfmLich-price-field">
+                      <span>价格区间（白金）</span>
+                      <div class="riven-price-pair">
+                        <input id="wfmLichMinPrice" class="wm-input" type="number" min="0" placeholder="最低" />
+                        <i class="riven-price-sep">-</i>
+                        <input id="wfmLichMaxPrice" class="wm-input" type="number" min="0" placeholder="最高" />
+                      </div>
+                    </label>
+                  </div>
+                  <div class="wfmLich-toolbar-actions">
+                    <button type="button" class="btn-sm" id="wfmLichReset">重置筛选</button>
+                  </div>
+                </div>
+                <div class="wm-order-panel" id="wfmLichOrderPanel">
+                  <div class="empty"><b>选择左侧武器查看拍卖</b><p>显示该武器的赤毒玄骸 / 姐妹拍卖订单。</p></div>
                 </div>
               </div>
             </div>
@@ -784,6 +1016,10 @@
               <div class="head-actions">
                 <select id="wfmMyType" class="wm-select wm-select-sm">
                   <option value="all">全部类型</option>
+                  <option value="item">常规物品</option>
+                  <option value="riven">紫卡</option>
+                  <option value="lich">赤毒</option>
+                  <option value="sister">信条</option>
                   <option value="sell">出售</option>
                   <option value="buy">收购</option>
                 </select>
@@ -1128,6 +1364,58 @@
     </div>
   </div>
 
+  <div class="modal-mask" id="invRivenListModal">
+    <div class="modal wm-create-modal">
+      <div class="modal-head">
+        <h2>上架紫卡拍卖</h2>
+        <button type="button" class="modal-close" id="invRivenListClose" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body">
+        <div class="inv-riven-list-summary" id="invRivenListSummary"></div>
+        <div class="wm-create-row">
+          <div class="wm-field">
+            <span>交易方式</span>
+            <div class="wm-seg" id="invRivenListType">
+              <button type="button" class="wm-seg-btn active" data-value="direct">直售</button>
+              <button type="button" class="wm-seg-btn" data-value="auction">拍卖</button>
+            </div>
+          </div>
+          <div class="wm-field">
+            <span>可见状态</span>
+            <div class="wm-seg" id="invRivenListVisible">
+              <button type="button" class="wm-seg-btn active" data-value="true">显示</button>
+              <button type="button" class="wm-seg-btn" data-value="false">隐藏</button>
+            </div>
+          </div>
+        </div>
+        <label class="wm-field">
+          <span>裂罅 Mod 名称</span>
+          <select id="invRivenListName" class="wm-input"></select>
+        </label>
+        <div class="wm-create-row">
+          <label class="wm-field">
+            <span>起始价（白金）</span>
+            <input id="invRivenListStart" class="wm-input" type="number" min="1" max="900000" placeholder="请输入" />
+          </label>
+          <label class="wm-field" id="invRivenListBuyoutField">
+            <span>一口价（白金）</span>
+            <input id="invRivenListBuyout" class="wm-input" type="number" min="1" max="900000" placeholder="请输入" />
+          </label>
+          <label class="wm-field" id="invRivenListRepField">
+            <span>最低声望</span>
+            <input id="invRivenListRep" class="wm-input" type="number" min="0" max="999999" value="0" />
+          </label>
+        </div>
+        <div class="inv-riven-refprice" id="invRivenListRef" hidden></div>
+        <p class="wm-hint" id="invRivenListHint"></p>
+        <div class="wm-form-actions wm-create-actions">
+          <button type="button" class="btn-sm" id="invRivenListCancel">取消</button>
+          <button type="button" class="btn-sm primary" id="invRivenListSubmit">发布拍卖</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="wfmCloseModal">
     <div class="modal wm-create-modal">
       <div class="modal-head">
@@ -1149,11 +1437,93 @@
     </div>
   </div>
 
+  <div class="modal-mask" id="wfmAuctionEditModal">
+    <div class="modal wm-create-modal wm-auction-edit-modal">
+      <div class="modal-head">
+        <h2 id="wfmAuctionEditTitle">编辑拍卖</h2>
+        <button type="button" class="modal-close" id="wfmAuctionEditX" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body">
+        <div class="wm-auction-edit-target">
+          <b id="wfmAuctionEditName"></b>
+          <span id="wfmAuctionEditDesc"></span>
+        </div>
+        <div class="wm-create-two">
+          <label class="wm-field">
+            <span>起标价格（白金）</span>
+            <input id="wfmAuctionEditStart" class="wm-input" type="number" min="1" step="1" />
+          </label>
+          <label class="wm-field">
+            <span>一口价（白金）</span>
+            <input id="wfmAuctionEditBuyout" class="wm-input" type="number" min="1" step="1" />
+          </label>
+        </div>
+        <label class="wm-field">
+          <span>最低声望要求</span>
+          <input id="wfmAuctionEditRep" class="wm-input" type="number" min="0" step="1" />
+        </label>
+        <label class="wm-field">
+          <span>卖家留言</span>
+          <textarea id="wfmAuctionEditNote" class="wm-input" rows="3" placeholder="可选，留言会显示在拍卖页面"></textarea>
+        </label>
+        <div class="wm-field">
+          <span>可见状态</span>
+          <div class="wm-seg" id="wfmAuctionEditVisible">
+            <button type="button" class="wm-seg-btn active" data-value="true">显示中</button>
+            <button type="button" class="wm-seg-btn" data-value="false">已隐藏</button>
+          </div>
+        </div>
+        <p class="wm-auction-edit-hint">起标价与一口价相同会按直售展示；保存后会同步到 Warframe Market。</p>
+        <div class="wm-form-actions wm-create-actions">
+          <button type="button" class="btn-sm" id="wfmAuctionEditCancel">取消</button>
+          <button type="button" class="btn-sm primary" id="wfmAuctionEditSave">保存修改</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="wfmAuctionCloseModal">
+    <div class="modal wm-create-modal">
+      <div class="modal-head">
+        <h2 id="wfmAuctionCloseTitle">标记已售出</h2>
+        <button type="button" class="modal-close" id="wfmAuctionCloseX" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body">
+        <p class="wm-close-info" id="wfmAuctionCloseInfo"></p>
+        <p class="wm-hint">确认后该拍卖会关闭并下架，无法恢复；如需再次出售请重新上架。</p>
+        <div class="wm-form-actions wm-create-actions">
+          <button type="button" class="btn-sm" id="wfmAuctionCloseCancel">取消</button>
+          <button type="button" class="btn-sm danger" id="wfmAuctionCloseSubmit">确认关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="wfmRivenDetailModal">
+    <div class="modal wm-create-modal wm-riven-detail-modal">
+      <div class="modal-head">
+        <h2 id="wfmRivenDetailTitle">紫卡详情</h2>
+        <button type="button" class="modal-close" id="wfmRivenDetailClose" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body" id="wfmRivenDetailBody"></div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="invRelicModal">
+    <div class="modal wm-create-modal inv-relic-modal">
+      <div class="modal-head">
+        <h2 id="invRelicTitle">遗物详情</h2>
+        <button type="button" class="modal-close" id="invRelicClose" title="关闭">✕</button>
+      </div>
+      <div class="wm-create-body" id="invRelicBody"></div>
+    </div>
+  </div>
+
   <div class="wm-embed" id="wfmAuctionEmbed" hidden>
     <div class="wm-embed-head">
-      <b>紫卡订单上传</b>
+      <b id="wfmAuctionEmbedTitle">紫卡订单上传</b>
       <div class="wm-embed-actions">
-        <span class="wm-embed-hint">未登录时请先在页面内登录，登录后会自动打开发布订单窗口</span>
+        <span class="wm-embed-hint" id="wfmAuctionEmbedHint">未登录时请先在页面内登录，登录后会自动打开发布订单窗口</span>
         <button class="btn-sm" id="wfmAuctionEmbedReload" type="button">刷新页面</button>
         <button class="btn-sm primary" id="wfmAuctionEmbedClose" type="button">关闭</button>
       </div>
