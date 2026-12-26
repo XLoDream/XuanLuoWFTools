@@ -965,8 +965,8 @@ function mergeReferencePricesIntoCache() {
 }
 
 // 同步远端参考快照并合并到本地价格缓存
-async function syncReferencePrices() {
-  const result = await referencePrices.syncReferenceData();
+async function syncReferencePrices(force = false) {
+  const result = await referencePrices.syncReferenceData({ force: Boolean(force) });
   const merge = mergeReferencePricesIntoCache();
   const cache = readPriceCache();
   return {

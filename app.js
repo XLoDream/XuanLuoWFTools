@@ -105,6 +105,7 @@ function switchView(view) {
   }
   if (view === 'wm') openWmPage(wmCurrentPage);
   if (view === 'tools') openToolRivenValues();
+  if (view === 'settings') loadReferencePriceStatus();
 
   // 侧边选项栏跟随主视图切换
   document.querySelectorAll('.subgroup').forEach((g) => { g.hidden = g.dataset.sub !== view; });
@@ -394,6 +395,81 @@ window.api?.dataDir().then((dir) => {
   dataDirEl.title = dir;
 });
 document.getElementById('btnOpenDataDir').addEventListener('click', () => window.api?.openDataDir());
+
+// ---------- 参考价格刷新 ----------
+const refPriceStatusEl = document.getElementById('referencePriceStatus');
+const btnRefreshRefPrices = document.getElementById('btnRefreshReferencePrices');
+let refPriceRefreshing = false;
+
+function formatReferenceStatus(status) {
+  if (!status || !status.available) {
+    return '尚未同步参考价快照，点击「刷新参考价」从 wm-reference-prices 获取。';
+  }
+  const fetchedAt = Number(status.fetchedAt) || 0;
+  const timeText = fetchedAt
+    ? new Date(fetchedAt).toLocaleString('zh-CN', { hour12: false })
+    : '未知时间';
+  const age = fetchedAt ? invFormatAge(Date.now() - fetchedAt) : '';
+  const staleText = status.stale ? '（已超过 5 小时，建议刷新）' : '';
+  return `当前快照：${status.count || 0} 条价格 · 快照时间 ${timeText}${age ? `（${age}）` : ''}${staleText}`;
+}
+
+function updateReferencePriceStatus(status) {
+  if (!refPriceStatusEl) return;
+  refPriceStatusEl.textContent = formatReferenceStatus(status === undefined ? invState.reference : status);
+}
+
+function setReferencePriceBtnBusy(busy) {
+  refPriceRefreshing = busy;
+  if (!btnRefreshRefPrices) return;
+  btnRefreshRefPrices.disabled = busy;
+  btnRefreshRefPrices.textContent = busy ? '刷新中…' : '刷新参考价';
+}
+
+async function loadReferencePriceStatus() {
+  updateReferencePriceStatus(invState.reference);
+  try {
+    const cached = await window.api?.inventoryPriceCache?.();
+    if (cached?.reference) {
+      invState.reference = cached.reference;
+      updateReferencePriceStatus(cached.reference);
+    }
+  } catch {
+    // 忽略读取状态异常
+  }
+}
+
+btnRefreshRefPrices?.addEventListener('click', async () => {
+  if (refPriceRefreshing) return;
+  if (!window.api?.inventoryReferenceSync) {
+    showToast('当前版本不支持刷新参考价', 'error');
+    return;
+  }
+  setReferencePriceBtnBusy(true);
+  if (refPriceStatusEl) refPriceStatusEl.textContent = '正在从 wm-reference-prices 同步最新参考价快照…';
+  try {
+    const res = await window.api.inventoryReferenceSync(true);
+    if (res?.reference) {
+      invState.reference = res.reference;
+      invState.referenceSyncedAt = Date.now();
+    }
+    if (res?.cache?.items) invState.prices = invMergePrices(invState.prices, res.cache.items);
+    updateReferencePriceStatus(res?.reference || invState.reference);
+    if (res?.ok) {
+      showToast(
+        res.updated ? `参考价已刷新（共 ${res.reference?.count || 0} 条）` : '参考价已是最新快照',
+        'success',
+      );
+    } else {
+      showToast('刷新参考价失败，请检查网络后重试', 'error');
+    }
+  } catch (err) {
+    updateReferencePriceStatus(invState.reference);
+    showToast(`刷新参考价失败：${err?.message || '网络异常'}`, 'error');
+  } finally {
+    setReferencePriceBtnBusy(false);
+  }
+});
 
 // ---------- 底部状态栏新闻 ----------
 const newsViewportEl = document.getElementById('newsList');

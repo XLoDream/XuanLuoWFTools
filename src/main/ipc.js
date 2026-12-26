@@ -447,7 +447,7 @@ function registerIpc() {
   });
   ipcMain.handle('inventory:updateIcons', (_e, force) => syncInventoryIcons(null, { force: Boolean(force) }));
   ipcMain.handle('inventory:priceCache', () => getCachedTradePrices());
-  ipcMain.handle('inventory:referenceSync', () => syncReferencePrices());
+  ipcMain.handle('inventory:referenceSync', (_e, force) => syncReferencePrices(Boolean(force)));
   ipcMain.handle('inventory:prices', (e, slugs, force) => fetchTradePrices(slugs, Boolean(force), e));
   ipcMain.handle('inventory:relicInfo', (_e, itemType) => getRelicInfo(itemType));
   ipcMain.handle('inventory:catalogStatus', () => catalogStatus());
