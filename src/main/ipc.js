@@ -376,6 +376,13 @@ function writePrefs(data) {
 function registerIpc() {
   // ---------- 窗口控制 ----------
   ipcMain.on('win:min', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize());
+  ipcMain.on('win:max', (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win) return;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  });
+  ipcMain.handle('win:isMax', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() || false);
   ipcMain.on('win:close', (e) => BrowserWindow.fromWebContents(e.sender)?.close());
   ipcMain.on('app:retry', (e) => {
     const win = BrowserWindow.fromWebContents(e.sender);

@@ -1,6 +1,42 @@
 // ---------- 窗口控制 ----------
 document.getElementById('btnMin').addEventListener('click', () => window.winCtl?.min());
 document.getElementById('btnClose').addEventListener('click', () => window.winCtl?.close());
+const btnMaxEl = document.getElementById('btnMax');
+const syncMaxButton = (isMax) => {
+  if (!btnMaxEl) return;
+  btnMaxEl.classList.toggle('is-max', Boolean(isMax));
+  btnMaxEl.title = isMax ? '还原' : '最大化';
+};
+btnMaxEl?.addEventListener('click', () => window.winCtl?.max?.());
+document.querySelector('.tb-drag')?.addEventListener('dblclick', () => window.winCtl?.max?.());
+window.winCtl?.isMax?.().then(syncMaxButton).catch(() => {});
+window.winCtl?.onMaxChange?.(syncMaxButton);
+
+// ---------- 初始加载占位转为骨架屏 ----------
+(() => {
+  document.querySelectorAll('.empty').forEach((empty) => {
+    const label = empty.querySelector(':scope > b');
+    if (!label || label.textContent.trim() !== '加载中…') return;
+    empty.classList.add('is-loading');
+    label.remove();
+    const lines = document.createElement('div');
+    lines.className = 'skeleton-lines';
+    for (let i = 0; i < 3; i += 1) {
+      const line = document.createElement('span');
+      line.className = 'skeleton-line';
+      lines.appendChild(line);
+    }
+    empty.appendChild(lines);
+  });
+  document.querySelectorAll('.arb-sum-empty, .status-news-item').forEach((el) => {
+    if (el.textContent.trim() !== '加载中…') return;
+    el.classList.add('is-loading');
+    const line = document.createElement('span');
+    line.className = 'skeleton-line';
+    el.textContent = '';
+    el.appendChild(line);
+  });
+})();
 
 // ---------- 顶部导航 ----------
 const NAV_TITLE = { home: 'Warframe状态', followed: '关注', arbitration: '仲裁', wm: 'WM', voidTrader: '虚空商人', vaultTrader: 'Vault宝库', calendar: '日历', inventory: '我的库存', assistant: '库存经营助手', tools: '工具箱', settings: '设置' };
@@ -3936,6 +3972,21 @@ function savePrefs() {
     // 忽略存储异常
   }
 }
+
+// ---------- 首次启动免责声明 ----------
+(function initDisclaimer() {
+  const modal = document.getElementById('disclaimerModal');
+  if (!modal) return;
+  if (prefs.disclaimerAccepted) return;
+  modal.classList.add('open');
+  document.getElementById('disclaimerAgree')?.addEventListener('click', () => {
+    prefs.disclaimerAccepted = true;
+    prefs.disclaimerAcceptedAt = new Date().toISOString();
+    savePrefs();
+    modal.classList.remove('open');
+  });
+  document.getElementById('disclaimerQuit')?.addEventListener('click', () => window.winCtl?.close?.());
+})();
 
 // ---------- 主题 ----------
 const THEME_KEY = 'wf-theme';

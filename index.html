@@ -27,6 +27,10 @@
         <button class="win-btn" id="btnMin" title="最小化">
           <svg viewBox="0 0 12 12"><path d="M2 6h8" /></svg>
         </button>
+        <button class="win-btn" id="btnMax" title="最大化">
+          <svg class="ico-max" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1" /></svg>
+          <svg class="ico-restore" viewBox="0 0 12 12"><rect x="1.8" y="3.6" width="6.6" height="6.6" rx="1" /><path d="M3.8 3.6V2.4a1 1 0 0 1 1-1h4.8a1 1 0 0 1 1 1v4.8a1 1 0 0 1-1 1H8.4" /></svg>
+        </button>
         <button class="win-btn danger" id="btnClose" title="关闭">
           <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
         </button>
@@ -37,31 +41,31 @@
     <nav class="topnav">
       <div class="topnav-items">
         <div class="nav-indicator" id="navIndicator"></div>
-        <button class="nav-item active" data-view="home">
+        <button class="nav-item active" data-view="home" title="Warframe状态">
           <svg viewBox="0 0 24 24"><path d="M12 2.8 20.2 7.5v9L12 21.2 3.8 16.5v-9z" /><path d="M12 7.4 16.3 12 12 16.6 7.7 12z" /></svg>
           <span>Warframe状态</span>
         </button>
-        <button class="nav-item" data-view="arbitration">
+        <button class="nav-item" data-view="arbitration" title="仲裁">
           <svg viewBox="0 0 24 24"><path d="M12 3.5v17" /><path d="M5 7.5h14" /><path d="M8.5 20.5h7" /><path d="M5 7.5 2.8 13a2.5 2.5 0 0 0 4.4 0L5 7.5Z" /><path d="M19 7.5 16.8 13a2.5 2.5 0 0 0 4.4 0L19 7.5Z" /></svg>
           <span>仲裁</span>
         </button>
-        <button class="nav-item" data-view="wm">
+        <button class="nav-item" data-view="wm" title="Warframe Market">
           <svg viewBox="0 0 24 24"><path d="M4 5.5h16v13H4z" /><path d="M8 9.5l1.5 5 2.5-4 2.5 4 1.5-5" /></svg>
           <span>WM</span>
         </button>
-        <button class="nav-item" data-view="inventory">
+        <button class="nav-item" data-view="inventory" title="我的库存">
           <svg viewBox="0 0 24 24"><path d="M3.5 8.5h17v11h-17z" /><path d="M3.5 8.5 6 4.5h12l2.5 4" /><path d="M3.5 13h17" /><path d="M10 13v2.5h4V13" /></svg>
           <span>我的库存</span>
         </button>
-        <button class="nav-item" data-view="assistant">
+        <button class="nav-item" data-view="assistant" title="库存经营助手">
           <svg viewBox="0 0 24 24"><path d="M4 19V9" /><path d="M9 19V5" /><path d="M14 19v-7" /><path d="M19 19v-4" /><path d="M3 19h18" /></svg>
           <span>经营助手</span>
         </button>
-        <button class="nav-item" data-view="tools">
+        <button class="nav-item" data-view="tools" title="工具箱">
           <svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="11" rx="2" /><path d="M9 8V6.4A1.4 1.4 0 0 1 10.4 5h3.2A1.4 1.4 0 0 1 15 6.4V8" /><path d="M3.5 13h17" /><path d="M10 13v2.2h4V13" /></svg>
           <span>工具箱</span>
         </button>
-        <button class="nav-item" data-view="settings">
+        <button class="nav-item" data-view="settings" title="设置">
           <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="13" cy="17" r="2" /></svg>
           <span>设置</span>
         </button>
@@ -1547,6 +1551,46 @@
         <span id="updateProgressText">0%</span>
       </div>
       <div class="update-actions" id="updateActions"></div>
+    </div>
+  </div>
+
+  <div class="modal-mask disclaimer-mask" id="disclaimerModal" role="dialog" aria-modal="true" aria-labelledby="disclaimerTitle">
+    <div class="modal disclaimer-modal">
+      <div class="disclaimer-head">
+        <span class="disclaimer-badge">XUANLUO WF TOOLS</span>
+        <h2 id="disclaimerTitle">免责声明与使用须知</h2>
+        <p>首次使用前请阅读以下内容，点击「我已阅读并同意」后继续使用，本提示不会重复显示。</p>
+      </div>
+      <div class="disclaimer-body">
+        <div class="disclaimer-item">
+          <span class="disclaimer-num">01</span>
+          <div><b>非官方第三方工具</b>：本项目为个人开发的开源辅助工具，与 Digital Extremes、Warframe、Overwolf、AlecaFrame、Warframe Market 及其关联方没有任何隶属、授权、赞助或合作关系，相关名称与商标归各自所有者所有。</div>
+        </div>
+        <div class="disclaimer-item">
+          <span class="disclaimer-num">02</span>
+          <div><b>数据仅供参考</b>：状态、价格、库存估值、出售推荐、遗物概率与价格等数据来自第三方公开接口或本地文件，可能存在延迟、偏差、缺失或错误，不构成交易建议，实际交易与定价风险由你自行承担。</div>
+        </div>
+        <div class="disclaimer-item">
+          <span class="disclaimer-num">03</span>
+          <div><b>账号与反作弊说明</b>：本工具仅发起普通网络请求、读取本地 AlecaFrame 库存快照并展示数据，不修改游戏文件或内存、不注入进程、不提供自动操作或作弊功能；但第三方软件政策与判定标准可能变化，使用风险需自行评估。</div>
+        </div>
+        <div class="disclaimer-item">
+          <span class="disclaimer-num">04</span>
+          <div><b>Warframe Market 账号</b>：登录凭据与令牌仅保存在本机应用数据目录，不会上传至作者服务器；使用登录与订单功能时请遵守平台用户协议与社区规则，并妥善保管账号安全。</div>
+        </div>
+        <div class="disclaimer-item">
+          <span class="disclaimer-num">05</span>
+          <div><b>按现状提供</b>：本工具不附带任何明示或暗示的保证；因使用或无法使用本工具导致的账号处罚、交易纠纷、数据丢失、设备或第三方服务不可用等直接或间接损失，作者不承担责任。</div>
+        </div>
+        <div class="disclaimer-item">
+          <span class="disclaimer-num">06</span>
+          <div><b>数据与兼容性</b>：第三方接口、游戏版本或 AlecaFrame 数据格式变更可能导致部分功能暂时失效，本工具不承诺永久可用或兼容所有版本。</div>
+        </div>
+      </div>
+      <div class="disclaimer-actions">
+        <button type="button" class="btn-sm" id="disclaimerQuit">退出程序</button>
+        <button type="button" class="btn-sm primary" id="disclaimerAgree">我已阅读并同意</button>
+      </div>
     </div>
   </div>
 

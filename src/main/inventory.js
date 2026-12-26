@@ -419,14 +419,31 @@ function mongoDateToMs(value) {
   return 0;
 }
 
+// 兼容两种 AlecaFrame 数据格式：
+// 旧版顶层是 { InventoryJson, MissionRewards, ... } 包装对象
+// 新版直接加密库存对象（顶层即 Suits / LongGuns / MiscItems 等字段）
+const INVENTORY_MARKERS = [
+  'Suits', 'LongGuns', 'Pistols', 'Melee', 'MiscItems', 'Upgrades',
+  'RawUpgrades', 'XPInfo', 'RegularCredits', 'Recipes', 'Sentinels',
+];
+
+function extractInventory(top) {
+  if (!top || typeof top !== 'object') return null;
+  const wrapped = top.InventoryJson ?? top.Inventory;
+  if (wrapped !== undefined) {
+    const inv = typeof wrapped === 'string' ? JSON.parse(wrapped) : wrapped;
+    if (inv && typeof inv === 'object') return inv;
+  }
+  if (INVENTORY_MARKERS.some((key) => key in top)) return top;
+  return null;
+}
+
 function decryptLastData(raw) {
   const decipher = crypto.createDecipheriv('aes-128-cbc', KEY, IV);
   const plaintext = Buffer.concat([decipher.update(raw), decipher.final()]).toString('utf8');
   const top = JSON.parse(plaintext);
-  const inv = typeof top?.InventoryJson === 'string'
-    ? JSON.parse(top.InventoryJson)
-    : top?.InventoryJson;
-  if (!inv || typeof inv !== 'object') throw new Error('lastData.dat 中未找到有效的 InventoryJson');
+  const inv = extractInventory(top);
+  if (!inv) throw new Error('lastData.dat 中未找到有效的库存数据');
   return { top, inventory: inv };
 }
 
@@ -805,8 +822,8 @@ function loadInventory() {
     try {
       const json = JSON.parse(fs.readFileSync(decryptedPath, 'utf8'));
       top = json;
-      inventory = typeof json?.InventoryJson === 'string' ? JSON.parse(json.InventoryJson) : json?.InventoryJson;
-      from = decryptedPath;
+      inventory = extractInventory(json);
+      if (inventory) from = decryptedPath;
     } catch (err) {
       console.error('[inventory] 读取解密缓存失败，尝试解密原始文件：', err);
     }

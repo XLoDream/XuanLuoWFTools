@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld('versions', {
 
 contextBridge.exposeInMainWorld('winCtl', {
   min: () => ipcRenderer.send('win:min'),
+  max: () => ipcRenderer.send('win:max'),
+  isMax: () => ipcRenderer.invoke('win:isMax'),
+  onMaxChange: (callback) => {
+    ipcRenderer.on('win:max-change', (_event, isMax) => callback?.(Boolean(isMax)));
+  },
   close: () => ipcRenderer.send('win:close'),
   retry: () => ipcRenderer.send('app:retry'),
 });
