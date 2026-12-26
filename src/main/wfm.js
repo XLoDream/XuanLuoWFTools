@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const WebSocket = require('ws');
 const { getDataDir } = require('./constants');
+const referencePrices = require('./referencePrices');
 
 const API_BASE = 'https://api.warframe.market/v2';
 const API_V1_BASE = 'https://api.warframe.market/v1';
@@ -194,6 +195,12 @@ async function getItems(force = false) {
     return items;
   } catch (err) {
     if (cached?.items?.length) return cached.items;
+    try {
+      const refItems = await referencePrices.ensureReferenceItems();
+      if (Array.isArray(refItems) && refItems.length) return refItems;
+    } catch {
+      // 忽略参考目录回退异常
+    }
     throw err;
   }
 }

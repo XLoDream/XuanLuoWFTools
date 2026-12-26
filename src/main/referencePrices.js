@@ -1,0 +1,207 @@
+const fs = require('fs');
+const path = require('path');
+const { getDataDir } = require('./constants');
+
+// wm-reference-prices 每 4 小时由 GitHub Actions 更新全量物品列表与全量参考价格
+const REPO = 'XLoDream/wm-reference-prices';
+const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/main`;
+const JSDELIVR_BASES = [
+  `https://cdn.jsdelivr.net/gh/${REPO}@main`,
+  `https://fastly.jsdelivr.net/gh/${REPO}@main`,
+];
+const PROXY_MIRRORS = [
+  'https://ghfast.top/',
+  'https://gh-proxy.com/',
+];
+
+const ITEMS_FILE = 'wm-reference-items.json';
+const PRICES_FILE = 'wm-reference-prices.json';
+const META_FILE = 'wm-reference-meta.json';
+
+// 本地检查远端更新的最短间隔；上游每 4 小时更新一次
+const SYNC_MIN_INTERVAL = 10 * 60 * 1000;
+// 参考快照超过 5 小时未更新视为过期提醒（上游 4 小时一更，留出构建时间）
+const REFERENCE_STALE_AFTER = 5 * 60 * 60 * 1000;
+const FETCH_TIMEOUT = 12000;
+
+let state = {
+  loaded: false,
+  items: null,
+  prices: null,
+  meta: null,
+};
+let syncPromise = null;
+
+function cachePath(fileName) {
+  return path.join(getDataDir(), fileName);
+}
+
+function readJsonSafe(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonSafe(filePath, data) {
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data), 'utf8');
+    fs.renameSync(tmpPath, filePath);
+    return true;
+  } catch (err) {
+    console.error('[reference] 写入缓存失败：', err.message);
+    return false;
+  }
+}
+
+function ensureLoaded() {
+  if (state.loaded) return;
+  state.loaded = true;
+  const items = readJsonSafe(cachePath(ITEMS_FILE));
+  if (items && Array.isArray(items.items)) state.items = items;
+  const prices = readJsonSafe(cachePath(PRICES_FILE));
+  if (prices && prices.items && typeof prices.items === 'object') state.prices = prices;
+  const meta = readJsonSafe(cachePath(META_FILE));
+  if (meta && typeof meta === 'object') state.meta = meta;
+}
+
+function remoteUrls(remoteFile) {
+  const direct = `${RAW_BASE}/${remoteFile}`;
+  return [
+    ...JSDELIVR_BASES.map((base) => `${base}/${remoteFile}`),
+    ...PROXY_MIRRORS.map((mirror) => `${mirror}${direct}`),
+    direct,
+  ];
+}
+
+async function fetchRemoteJson(remoteFile) {
+  for (const url of remoteUrls(remoteFile)) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'XuanLuoWFTools/1.0.0 (+https://github.com/XLoDream/XuanLuoWFTools)',
+        },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (data && typeof data === 'object') return { data, url };
+    } catch {
+      // 尝试下一个来源
+    }
+  }
+  return null;
+}
+
+function getStatus() {
+  ensureLoaded();
+  const prices = state.prices;
+  const items = state.items;
+  const fetchedAt = Number(prices?.fetchedAt) || 0;
+  const now = Date.now();
+  const ageMs = fetchedAt ? Math.max(0, now - fetchedAt) : null;
+  const count = prices?.items ? Object.keys(prices.items).length : 0;
+  return {
+    available: Boolean(count > 0),
+    count,
+    fetchedAt,
+    syncedAt: Number(state.meta?.syncedAt) || 0,
+    lastAttemptAt: Number(state.meta?.lastAttemptAt) || 0,
+    ageMs,
+    stale: ageMs !== null ? ageMs > REFERENCE_STALE_AFTER : false,
+    itemsAvailable: Boolean(Array.isArray(items?.items) && items.items.length),
+    itemsCount: Array.isArray(items?.items) ? items.items.length : 0,
+    itemsFetchedAt: Number(items?.fetchedAt) || 0,
+    source: state.meta?.pricesSource || '',
+  };
+}
+
+async function syncReferenceData({ force = false } = {}) {
+  ensureLoaded();
+  if (syncPromise) return syncPromise;
+
+  const now = Date.now();
+  const lastAttempt = Number(state.meta?.lastAttemptAt) || 0;
+  if (!force && lastAttempt && now - lastAttempt < SYNC_MIN_INTERVAL) {
+    return { ok: true, updated: false, skipped: true, status: getStatus() };
+  }
+
+  syncPromise = (async () => {
+    const attemptedAt = Date.now();
+    const [itemsResult, pricesResult] = await Promise.all([
+      fetchRemoteJson('items.json'),
+      fetchRemoteJson('prices.json'),
+    ]);
+
+    let updated = false;
+    const meta = {
+      ...(state.meta || {}),
+      lastAttemptAt: attemptedAt,
+    };
+
+    if (itemsResult?.data && Array.isArray(itemsResult.data.items)) {
+      const prevFetchedAt = Number(state.items?.fetchedAt) || 0;
+      const nextFetchedAt = Number(itemsResult.data.fetchedAt) || 0;
+      if (!state.items || nextFetchedAt > prevFetchedAt) {
+        state.items = itemsResult.data;
+        writeJsonSafe(cachePath(ITEMS_FILE), itemsResult.data);
+        meta.itemsFetchedAt = nextFetchedAt;
+        meta.itemsSource = itemsResult.url;
+      }
+    }
+
+    if (pricesResult?.data && pricesResult.data.items && typeof pricesResult.data.items === 'object') {
+      const prevFetchedAt = Number(state.prices?.fetchedAt) || 0;
+      const nextFetchedAt = Number(pricesResult.data.fetchedAt) || 0;
+      if (!state.prices || nextFetchedAt > prevFetchedAt) {
+        state.prices = pricesResult.data;
+        writeJsonSafe(cachePath(PRICES_FILE), pricesResult.data);
+        meta.pricesFetchedAt = nextFetchedAt;
+        meta.pricesSource = pricesResult.url;
+        updated = true;
+      }
+    }
+
+    const ok = Boolean(itemsResult?.data || pricesResult?.data || state.prices);
+    if (itemsResult?.data || pricesResult?.data) {
+      meta.syncedAt = attemptedAt;
+    }
+    state.meta = meta;
+    writeJsonSafe(cachePath(META_FILE), meta);
+    return { ok, updated, status: getStatus() };
+  })().finally(() => {
+    syncPromise = null;
+  });
+
+  return syncPromise;
+}
+
+function getReferencePrices() {
+  ensureLoaded();
+  return state.prices;
+}
+
+function getReferenceItems() {
+  ensureLoaded();
+  return Array.isArray(state.items?.items) ? state.items.items : null;
+}
+
+async function ensureReferenceItems() {
+  ensureLoaded();
+  if (Array.isArray(state.items?.items) && state.items.items.length) return state.items.items;
+  await syncReferenceData();
+  return Array.isArray(state.items?.items) ? state.items.items : null;
+}
+
+module.exports = {
+  syncReferenceData,
+  getStatus,
+  getReferencePrices,
+  getReferenceItems,
+  ensureReferenceItems,
+  REFERENCE_STALE_AFTER,
+};

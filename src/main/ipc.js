@@ -6,7 +6,7 @@ const { getDataDir, toUnpackedPath } = require('./constants');
 const { readParsedWorldState, syncWorldState } = require('./worldState');
 const { launch } = require('./launcher');
 const { translateItemNames } = require('./translator');
-const { inventoryStatus, loadInventory, refreshInventory, toggleFavorite, inventoryIcon, syncInventoryIcons, getCachedTradePrices, fetchTradePrices, catalogStatus, checkCatalogUpdate, getRelicInfo } = require('./inventory');
+const { inventoryStatus, loadInventory, refreshInventory, toggleFavorite, inventoryIcon, syncInventoryIcons, getCachedTradePrices, fetchTradePrices, syncReferencePrices, catalogStatus, checkCatalogUpdate, getRelicInfo } = require('./inventory');
 const iconUpdater = require('./iconUpdater');
 const wfm = require('./wfm');
 
@@ -447,6 +447,7 @@ function registerIpc() {
   });
   ipcMain.handle('inventory:updateIcons', (_e, force) => syncInventoryIcons(null, { force: Boolean(force) }));
   ipcMain.handle('inventory:priceCache', () => getCachedTradePrices());
+  ipcMain.handle('inventory:referenceSync', () => syncReferencePrices());
   ipcMain.handle('inventory:prices', (e, slugs, force) => fetchTradePrices(slugs, Boolean(force), e));
   ipcMain.handle('inventory:relicInfo', (_e, itemType) => getRelicInfo(itemType));
   ipcMain.handle('inventory:catalogStatus', () => catalogStatus());

@@ -4461,6 +4461,9 @@ let wfmSearchTimer = null;
 
 let wfmOrderRaw = null;
 let wfmOrderShown = 60;
+let wfmOrderLoading = false;
+let wfmOrderUpdatedAt = 0;
+let wfmOrderFetchSeq = 0;
 let wfmOrderFilter = {
   side: 'sell',
   status: 'ingame',
@@ -5232,19 +5235,91 @@ function renderWfmOrderPanel(item, sell, buy) {
   renderWfmOrderResults();
 }
 
+function wfmFormatClock(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
+function updateWfmOrderHeader() {
+  const updatedEl = document.getElementById('wfmOrderUpdated');
+  const refreshBtn = document.getElementById('wfmOrderRefresh');
+  if (updatedEl) {
+    if (wfmOrderUpdatedAt && wfmSelectedSlug) {
+      updatedEl.hidden = false;
+      updatedEl.textContent = `最后更新 ${wfmFormatClock(wfmOrderUpdatedAt)}`;
+      updatedEl.title = `订单拉取时间：${new Date(wfmOrderUpdatedAt).toLocaleString('zh-CN', { hour12: false })}（不会自动刷新，点击「刷新订单」重新获取实时订单）`;
+    } else {
+      updatedEl.hidden = true;
+      updatedEl.textContent = '';
+      updatedEl.title = '';
+    }
+  }
+  if (refreshBtn) {
+    refreshBtn.hidden = !wfmSelectedSlug;
+    refreshBtn.disabled = wfmOrderLoading;
+    refreshBtn.textContent = wfmOrderLoading ? '刷新中…' : '刷新订单';
+  }
+}
+
+async function loadWfmOrders(slug, { resetView = false } = {}) {
+  if (!slug) return;
+  const seq = ++wfmOrderFetchSeq;
+  wfmOrderLoading = true;
+  if (resetView) {
+    wfmOrderRaw = null;
+    wfmOrderShown = 60;
+    wfmOrderFilter = defaultWfmOrderFilter();
+    wfmOrderUpdatedAt = 0;
+  }
+  const item = wfmItemsBySlug.get(slug) || null;
+  const panel = document.getElementById('wfmOrderPanel');
+  if (resetView && panel) {
+    panel.textContent = '';
+    panel.appendChild(wfmEmptyBlock('加载中…', '正在获取在线订单'));
+  }
+  updateWfmOrderHeader();
+
+  try {
+    const orders = await window.api?.wfmItemOrders?.(slug, wfmOrderRequestOptions());
+    if (wfmSelectedSlug !== slug || seq !== wfmOrderFetchSeq) return;
+    const list = Array.isArray(orders) ? orders : [];
+    const sell = list.filter((order) => String(order?.type || '').toLowerCase() === 'sell');
+    const buy = list.filter((order) => String(order?.type || '').toLowerCase() === 'buy');
+    wfmOrderLoading = false;
+    wfmOrderUpdatedAt = Date.now();
+    renderWfmOrderPanel(item, sell, buy);
+    updateWfmOrderHeader();
+  } catch (err) {
+    if (wfmSelectedSlug !== slug || seq !== wfmOrderFetchSeq) return;
+    wfmOrderLoading = false;
+    updateWfmOrderHeader();
+    if (!wfmOrderRaw && panel) {
+      panel.textContent = '';
+      panel.appendChild(wfmEmptyBlock('订单加载失败', wfmErrorText(err)));
+    }
+    showToast(`加载订单失败：${wfmErrorText(err)}`, 'error');
+  }
+}
+
 async function selectWfmItem(slug) {
   if (!slug) return;
   const item = wfmItemsBySlug.get(slug) || null;
   wfmSelectedSlug = slug;
   wfmOrderRaw = null;
   wfmOrderShown = 60;
+  wfmOrderUpdatedAt = 0;
   wfmOrderFilter = defaultWfmOrderFilter();
   renderWfmItems();
 
   const titleEl = document.getElementById('wfmOrderTitle');
   const slugEl = document.getElementById('wfmOrderSlug');
   const openWebBtn = document.getElementById('wfmOpenWeb');
-  const panel = document.getElementById('wfmOrderPanel');
   if (titleEl) titleEl.textContent = item?.name || slug;
   if (slugEl) slugEl.textContent = slug;
   if (openWebBtn) {
@@ -5253,26 +5328,7 @@ async function selectWfmItem(slug) {
       window.api?.openExternal?.(`https://warframe.market/zh-hans/items/${encodeURIComponent(slug)}`);
     };
   }
-  if (panel) {
-    panel.textContent = '';
-    panel.appendChild(wfmEmptyBlock('加载中…', '正在获取在线订单'));
-  }
-
-  try {
-    const orders = await window.api?.wfmItemOrders?.(slug, wfmOrderRequestOptions());
-    if (wfmSelectedSlug !== slug) return;
-    const list = Array.isArray(orders) ? orders : [];
-    const sell = list.filter((order) => String(order?.type || '').toLowerCase() === 'sell');
-    const buy = list.filter((order) => String(order?.type || '').toLowerCase() === 'buy');
-    renderWfmOrderPanel(item, sell, buy);
-  } catch (err) {
-    if (wfmSelectedSlug !== slug) return;
-    if (panel) {
-      panel.textContent = '';
-      panel.appendChild(wfmEmptyBlock('订单加载失败', wfmErrorText(err)));
-    }
-    showToast(`加载订单失败：${wfmErrorText(err)}`, 'error');
-  }
+  await loadWfmOrders(slug, { resetView: true });
 }
 
 function createWfmTableRow(className) {
@@ -8396,6 +8452,10 @@ document.getElementById('wfmItemMore')?.addEventListener('click', () => {
   renderWfmItems();
 });
 document.getElementById('wfmItemsRefresh')?.addEventListener('click', () => loadWfmItems(true));
+document.getElementById('wfmOrderRefresh')?.addEventListener('click', () => {
+  if (!wfmSelectedSlug || wfmOrderLoading) return;
+  loadWfmOrders(wfmSelectedSlug);
+});
 document.getElementById('wfmRecentType')?.addEventListener('change', (e) => {
   wfmRecentFilter = e.target.value || 'all';
   wfmRecentShown = 60;
@@ -9457,6 +9517,9 @@ const invState = {
   priceLoading: false,
   priceProgress: null,
   pendingPriceCheck: false,
+  reference: null,
+  referenceSyncing: false,
+  referenceSyncedAt: 0,
 };
 
 // 对应 AlecaFrame Inventory 顶部标签图标
@@ -9590,7 +9653,6 @@ function renderInvTabs() {
       renderInvFilterPanel();
       renderInvList();
       updateInvPriceInfo();
-      maybeFetchInvPrices();
       if (tab.key === 'rivens' && !wfmRivenLoaded && !wfmRivenLoading) loadWfmRiven(false);
     });
     invTabsEl.appendChild(btn);
@@ -9650,16 +9712,139 @@ function invPriceTargets(slugs) {
   return slugs.map((slug) => ({ slug, maxRank: maxRankBySlug.get(slug) || 0 }));
 }
 
+// 直接查询 Warframe Market 的实时价格本地缓存有效期（与后端 PRICE_CACHE_TTL 保持一致）
+const INV_LIVE_PRICE_TTL = 30 * 60 * 1000;
+
+function invFormatAge(ms) {
+  const diff = Number(ms);
+  if (!Number.isFinite(diff) || diff < 0) return '';
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
+}
+
+function invReferenceAgeText() {
+  const fetchedAt = Number(invState.reference?.fetchedAt) || 0;
+  return fetchedAt ? invFormatAge(Date.now() - fetchedAt) : '';
+}
+
+function invPriceSourceOf(entry) {
+  if (!entry) return '';
+  if (entry.source === 'reference') return 'reference';
+  const updatedAt = Number(entry.updatedAt) || 0;
+  if (!updatedAt || Date.now() - updatedAt > INV_LIVE_PRICE_TTL) return 'cached';
+  return 'live';
+}
+
+function invPriceSourceTitle(entry) {
+  if (!entry) return '';
+  const updatedAt = Number(entry.updatedAt) || 0;
+  const source = invPriceSourceOf(entry);
+  if (source === 'reference') {
+    const refAt = Number(entry.referenceAt) || Number(invState.reference?.fetchedAt) || updatedAt;
+    const timeText = refAt ? `${invFormatTime(refAt)}（${invFormatAge(Date.now() - refAt)}）` : '未知时间';
+    return `参考价：来自 wm-reference-prices 快照（每 4 小时更新，快照生成于 ${timeText}），属于滞后数据，非实时成交价；可点击「刷新实时价格」直接查询 Warframe Market`;
+  }
+  if (source === 'cached') {
+    return `缓存价：此前直接查询 Warframe Market 在线订单（更新于 ${updatedAt ? invFormatTime(updatedAt) : '未知时间'}），已超过 30 分钟有效期，可能已滞后`;
+  }
+  return `实时价：直接查询 Warframe Market 在线订单（更新于 ${updatedAt ? invFormatTime(updatedAt) : '未知时间'}，30 分钟内有效）`;
+}
+
+function invPriceSourceBadge(entry) {
+  const source = invPriceSourceOf(entry);
+  if (!source) return null;
+  const badge = document.createElement('span');
+  badge.className = `inv-price-src ${source}`;
+  badge.textContent = source === 'reference' ? '参考' : (source === 'cached' ? '缓存' : '实时');
+  badge.title = invPriceSourceTitle(entry);
+  return badge;
+}
+
+// 合并价格映射：按 updatedAt 取较新者；时间相同优先实时价，其次参考价
+function invMergePrices(current, incoming) {
+  const merged = { ...(current || {}) };
+  for (const [slug, next] of Object.entries(incoming || {})) {
+    if (!next || typeof next !== 'object') continue;
+    const prev = merged[slug];
+    if (!prev) {
+      merged[slug] = next;
+      continue;
+    }
+    const prevAt = Number(prev.updatedAt) || 0;
+    const nextAt = Number(next.updatedAt) || 0;
+    const prevIsReference = prev.source === 'reference';
+    const nextIsReference = next.source === 'reference';
+    if (nextAt > prevAt || (nextAt === prevAt && prevIsReference && !nextIsReference)) {
+      merged[slug] = next;
+    }
+  }
+  return merged;
+}
+
+function invPriceSourceStats(slugs) {
+  const list = Array.isArray(slugs) ? slugs : [];
+  let live = 0;
+  let cached = 0;
+  let reference = 0;
+  let missing = 0;
+  for (const slug of list) {
+    const entry = invState.prices[slug];
+    if (!entry) {
+      missing += 1;
+      continue;
+    }
+    const source = invPriceSourceOf(entry);
+    if (source === 'reference') reference += 1;
+    else if (source === 'cached') cached += 1;
+    else live += 1;
+  }
+  return { live, cached, reference, missing, total: list.length };
+}
+
+function invPriceSourceSummary(slugs) {
+  const st = invPriceSourceStats(slugs);
+  const parts = [];
+  if (st.live) parts.push(`实时 ${st.live}`);
+  if (st.cached) parts.push(`缓存 ${st.cached}`);
+  if (st.reference) {
+    const age = invReferenceAgeText();
+    parts.push(`参考 ${st.reference}${age ? `（快照 ${age}）` : ''}`);
+  }
+  return { ...st, text: parts.join(' · ') };
+}
+
 function updateInvPriceInfo() {
   if (!invPriceInfoEl) return;
-  const total = invPriceSlugs(invState.priceLoading).length;
   if (invState.priceLoading) {
     const p = invState.priceProgress;
-    invPriceInfoEl.textContent = p ? `获取价格 ${p.fetched}/${p.total}…` : '获取价格…';
+    invPriceInfoEl.textContent = p ? `获取实时价格 ${p.fetched}/${p.total}…` : '获取实时价格…';
+    invPriceInfoEl.title = '正在直接从 Warframe Market 逐个获取在线最低卖价（限流 2 次/秒）';
     return;
   }
-  const have = invPriceSlugs().filter((s) => invState.prices[s]?.minSell > 0).length;
-  invPriceInfoEl.textContent = total ? `已获取卖价 ${have}/${total}` : '';
+  if (invState.referenceSyncing) {
+    invPriceInfoEl.textContent = '同步参考价快照…';
+    invPriceInfoEl.title = '正在从 wm-reference-prices 同步每 4 小时更新的参考价格快照';
+    return;
+  }
+  const slugs = invPriceSlugs();
+  if (!slugs.length) {
+    invPriceInfoEl.textContent = '';
+    invPriceInfoEl.title = '';
+    return;
+  }
+  const summary = invPriceSourceSummary(slugs);
+  invPriceInfoEl.textContent = summary.text
+    ? `${summary.text} · 共 ${summary.total} 项`
+    : `暂无价格 · 共 ${summary.total} 项`;
+  invPriceInfoEl.title = [
+    `实时：直接查询 Warframe Market 在线订单，30 分钟内有效`,
+    `缓存：此前实时查询的价格，已超过 30 分钟，可能滞后`,
+    `参考：wm-reference-prices 每 4 小时更新的全量快照（滞后数据${invReferenceAgeText() ? `，当前快照 ${invReferenceAgeText()}` : ''}）`,
+  ].join('\n');
 }
 
 let invPriceRenderTimer = 0;
@@ -9684,7 +9869,7 @@ async function fetchInvPrices(force = false, all = false) {
   renderInvAssistant();
   try {
     const res = await window.api.inventoryPrices(invPriceTargets(slugs), force);
-    if (res?.items) invState.prices = { ...invState.prices, ...res.items };
+    if (res?.items) invState.prices = invMergePrices(invState.prices, res.items);
   } catch (err) {
     showToast(`交易价格获取失败：${err?.message || err}`, 'error');
   } finally {
@@ -9695,31 +9880,45 @@ async function fetchInvPrices(force = false, all = false) {
     renderInvAssistant();
     if (btnInvPrices) btnInvPrices.disabled = false;
     if (invAssistantRefreshBtn) invAssistantRefreshBtn.disabled = false;
-    if (invState.pendingPriceCheck) {
-      invState.pendingPriceCheck = false;
-      maybeFetchInvPrices();
-    }
   }
 }
 
-function maybeFetchInvPrices() {
-  if (!window.api?.inventoryPrices) return;
-  if (invState.priceLoading) {
-    invState.pendingPriceCheck = true;
-    return;
+let invReferenceSyncPromise = null;
+// 库存页加载时只同步 wm-reference-prices 的全量参考快照（每 4 小时更新，滞后数据），
+// 不自动逐项请求 Warframe Market 实时接口；实时价格仅由用户点击「刷新实时价格」触发
+async function maybeFetchInvPrices(force = false) {
+  if (!window.api?.inventoryReferenceSync) return invReferenceSyncPromise;
+  if (invReferenceSyncPromise) return invReferenceSyncPromise;
+  const now = Date.now();
+  if (!force && invState.referenceSyncedAt && now - invState.referenceSyncedAt < 10 * 60 * 1000) {
+    return null;
   }
-  const slugs = invPriceSlugs();
-  if (!slugs.length) return;
-  const stale = invPriceTargets(slugs).some(({ slug, maxRank }) => {
-    const entry = invState.prices[slug];
-    if (!entry?.updatedAt) return true;
-    if (Number(maxRank) > 0) {
-      const rp = entry.rankPrices;
-      return !rp || !rp['0'] || !rp[String(maxRank)] || Number(entry.maxRank) !== Number(maxRank);
+  invState.referenceSyncing = true;
+  updateInvPriceInfo();
+  renderInvAssistant();
+  invReferenceSyncPromise = (async () => {
+    try {
+      const res = await window.api.inventoryReferenceSync();
+      if (res?.cache?.items) {
+        invState.prices = invMergePrices(invState.prices, res.cache.items);
+      }
+      if (res?.reference) invState.reference = res.reference;
+      invState.referenceSyncedAt = Date.now();
+      if (invState.data) {
+        renderInvList();
+        renderInvAssistant();
+        updateInvRelicModalPrices();
+      }
+    } catch {
+      // 同步失败时保留本地缓存与已有参考快照
+    } finally {
+      invState.referenceSyncing = false;
+      invReferenceSyncPromise = null;
+      updateInvPriceInfo();
+      renderInvAssistant();
     }
-    return false;
-  });
-  if (stale) fetchInvPrices(false, false);
+  })();
+  return invReferenceSyncPromise;
 }
 
 if (window.api?.onInventoryPriceProgress) {
@@ -9902,10 +10101,16 @@ function renderInvAssistant() {
   const s = data.summary || {};
   const stats = computeInvAssistantData();
 
+  const priceSourceSummary = invPriceSourceSummary(invPriceSlugs(true));
   if (invAssistantSubEl) {
-    invAssistantSubEl.textContent = invState.priceLoading
-      ? '正在获取交易价格，估值与推荐会随价格实时更新…'
-      : `按已获取的在线最低卖价估算，当前覆盖 ${invFormatNumber(stats.priced)} / ${invFormatNumber(stats.tradable)} 种可交易物品`;
+    if (invState.priceLoading) {
+      invAssistantSubEl.textContent = '正在获取实时价格，估值与推荐会随实时价格更新…';
+    } else if (invState.referenceSyncing) {
+      invAssistantSubEl.textContent = '正在同步参考价快照…';
+    } else {
+      const srcText = priceSourceSummary.text ? `（${priceSourceSummary.text}）` : '';
+      invAssistantSubEl.textContent = `按已获取的最低卖价估算${srcText}，当前覆盖 ${invFormatNumber(stats.priced)} / ${invFormatNumber(stats.tradable)} 种可交易物品`;
+    }
   }
 
   if (invAssistantStatsEl) {
@@ -9930,13 +10135,20 @@ function renderInvAssistant() {
     addStat(
       '已估价库存价值',
       `${invFormatNumber(Math.round(stats.value))} 白金`,
-      '按已获取在线最低卖价估算',
+      priceSourceSummary.reference > 0 ? '含参考价估算（可能滞后）' : '按实时在线最低卖价估算',
       {
         highlight: true,
-        title: '按已获取的在线最低卖价 × 持有数量估算，仅供参考，非实际成交价',
+        title: '按当前取到的最低卖价 × 持有数量估算：实时价来自 Warframe Market 在线订单；参考价来自 wm-reference-prices 每 4 小时快照，可能滞后。仅供参考，非实际成交价',
       },
     );
-    addStat('价格覆盖', `${invFormatNumber(stats.priced)} / ${invFormatNumber(stats.tradable)}`, '已获取卖价的可交易种类');
+    addStat(
+      '价格覆盖',
+      `${invFormatNumber(stats.priced)} / ${invFormatNumber(stats.tradable)}`,
+      priceSourceSummary.text || '已获取卖价的可交易种类',
+      {
+        title: `实时：直接查询 Warframe Market（30 分钟内有效）\n缓存：超过 30 分钟的实时查询结果\n参考：wm-reference-prices 每 4 小时快照${invReferenceAgeText() ? `（当前快照 ${invReferenceAgeText()}）` : ''}`,
+      },
+    );
     addStat('杜卡德总值', invFormatNumber(s.totalDucats), `可安全上架 ${invFormatNumber(s.safeToSell)} 件`);
     addStat(
       '推荐出售',
@@ -10884,7 +11096,8 @@ function renderInvSetCards(filtered) {
 
     const right = document.createElement('div');
     right.className = 'inv-set-right';
-    const price = set.slug ? invState.prices[set.slug]?.minSell || 0 : 0;
+    const setPriceEntry = set.slug ? invState.prices[set.slug] : null;
+    const price = Number(setPriceEntry?.minSell) || 0;
     const sp = document.createElement('span');
     sp.className = `inv-set-price${price > 0 ? ' has' : ''}`;
     sp.appendChild(document.createTextNode('白金：'));
@@ -10895,7 +11108,9 @@ function renderInvSetCards(filtered) {
     } else {
       sp.appendChild(document.createTextNode('—'));
     }
-    sp.title = price > 0 ? `白金：${invFormatNumber(price)}（在线最低卖价）` : '白金价格尚未获取';
+    const setPriceBadge = invPriceSourceBadge(setPriceEntry);
+    if (setPriceBadge) sp.appendChild(setPriceBadge);
+    sp.title = price > 0 ? invPriceSourceTitle(setPriceEntry) : '白金价格尚未获取';
     right.appendChild(sp);
     if (set.slug) {
       const trade = document.createElement('button');
@@ -10975,22 +11190,27 @@ const INV_RELIC_RARITY = {
 let invRelicModalSeq = 0;
 let invRelicModalCtx = null;
 
+function setInvRelicPriceEl(el, entry) {
+  if (!el) return;
+  const price = Number(entry?.minSell) || 0;
+  el.classList.toggle('has', price > 0);
+  el.textContent = '';
+  if (price > 0) {
+    el.appendChild(document.createTextNode(`${invFormatNumber(price)} 白金`));
+    const badge = invPriceSourceBadge(entry);
+    if (badge) el.appendChild(badge);
+    el.title = invPriceSourceTitle(entry);
+  } else if (entry) {
+    el.textContent = '—';
+    el.title = `暂无在线卖价（${invPriceSourceTitle(entry)}）`;
+  }
+}
+
 function updateInvRelicModalPrices() {
   const body = document.getElementById('invRelicBody');
   if (!body || !invRelicModalCtx) return;
   body.querySelectorAll('[data-relic-slug]').forEach((el) => {
-    const slug = el.dataset.relicSlug;
-    const entry = invState.prices[slug];
-    const price = Number(entry?.minSell) || 0;
-    if (price > 0) {
-      el.classList.add('has');
-      el.textContent = `${invFormatNumber(price)} 白金`;
-      el.title = `在线最低卖价：${invFormatNumber(price)} 白金`;
-    } else if (entry) {
-      el.classList.remove('has');
-      el.textContent = '—';
-      el.title = '暂无在线卖价';
-    }
+    setInvRelicPriceEl(el, invState.prices[el.dataset.relicSlug]);
   });
 }
 
@@ -11015,7 +11235,7 @@ async function fetchRelicRewardPrices(slugs) {
   }
   try {
     const res = await window.api.inventoryPrices(targets, false);
-    if (res?.items) invState.prices = { ...invState.prices, ...res.items };
+    if (res?.items) invState.prices = invMergePrices(invState.prices, res.items);
   } catch {
     // 获取失败时保留已有缓存价格
   }
@@ -11093,14 +11313,8 @@ function renderInvRelicModal() {
     if (rw.slug) {
       price.dataset.relicSlug = rw.slug;
       const entry = invState.prices[rw.slug];
-      const val = Number(entry?.minSell) || 0;
-      if (val > 0) {
-        price.classList.add('has');
-        price.textContent = `${invFormatNumber(val)} 白金`;
-        price.title = `在线最低卖价：${invFormatNumber(val)} 白金`;
-      } else if (entry) {
-        price.textContent = '—';
-        price.title = '暂无在线卖价';
+      if (entry) {
+        setInvRelicPriceEl(price, entry);
       } else {
         price.textContent = '价格获取中…';
         price.title = '正在获取在线最低卖价';
@@ -11231,6 +11445,8 @@ function renderInvCards(filtered) {
         rarePriceEl.classList.add('loading');
       }
       rareRow.appendChild(rarePriceEl);
+      const rareBadge = invPriceSourceBadge(rareEntry);
+      if (rareBadge) rareRow.appendChild(rareBadge);
       card.appendChild(rareRow);
     }
 
@@ -11281,8 +11497,12 @@ function renderInvCards(filtered) {
           } else {
             pv.appendChild(document.createTextNode('—'));
           }
-          pv.title = itemPrice > 0 ? `白金：${invFormatNumber(itemPrice)}（在线最低卖价）` : '白金价格尚未获取';
+          pv.title = itemPrice > 0
+            ? `白金：${invFormatNumber(itemPrice)}（${invPriceSourceTitle(priceEntry)}）`
+            : '白金价格尚未获取';
         }
+        const priceBadge = invPriceSourceBadge(priceEntry);
+        if (priceBadge) pv.appendChild(priceBadge);
         du.appendChild(pv);
       }
       card.appendChild(du);
@@ -11429,6 +11649,7 @@ async function loadInventoryPage(forceRefresh) {
         try {
           const cached = await window.api.inventoryPriceCache();
           if (cached?.items) invState.prices = cached.items;
+          if (cached?.reference) invState.reference = cached.reference;
         } catch {
           // ignore
         }
@@ -11439,7 +11660,7 @@ async function loadInventoryPage(forceRefresh) {
       renderInvList();
       updateInvPriceInfo();
       renderInvAssistant();
-      maybeFetchInvPrices();
+      maybeFetchInvPrices(Boolean(forceRefresh));
       if (forceRefresh) {
         showToast(`库存已刷新（${invFormatNumber(result.summary.totalRecords)} 种物品）`, 'success');
       }
@@ -11483,7 +11704,7 @@ btnInvResetFilters?.addEventListener('click', () => {
   invState.page = 1;
   renderInvFilterPanel();
   renderInvList();
-  maybeFetchInvPrices();
+  updateInvPriceInfo();
 });
 invFilterPanelEl?.addEventListener('click', (e) => {
   const btn = e.target.closest('.inv-filter-opts button');
@@ -11496,26 +11717,25 @@ invFilterPanelEl?.addEventListener('click', (e) => {
   invState.page = 1;
   renderInvFilterPanel();
   renderInvList();
-  maybeFetchInvPrices();
+  updateInvPriceInfo();
 });
 invSearchEl?.addEventListener('input', () => {
   invState.query = invSearchEl.value || '';
   invState.page = 1;
   renderInvList();
-  maybeFetchInvPrices();
+  updateInvPriceInfo();
 });
 invSortEl?.addEventListener('change', () => {
   invState.sort = invSortEl.value || 'name';
   invState.page = 1;
   renderInvList();
   updateInvPriceInfo();
-  maybeFetchInvPrices();
 });
 function gotoInvPage(page) {
   invState.page = Math.max(1, Number(page) || 1);
   renderInvList();
   if (invListEl) invListEl.scrollTop = 0;
-  maybeFetchInvPrices();
+  updateInvPriceInfo();
 }
 invPrevBtn?.addEventListener('click', () => gotoInvPage(invState.page - 1));
 invNextBtn?.addEventListener('click', () => gotoInvPage(invState.page + 1));

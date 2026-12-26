@@ -7,6 +7,7 @@ const wfm = require('./wfm');
 const iconUpdater = require('./iconUpdater');
 const catalogUpdater = require('./catalogUpdater');
 const { resetNameMap } = require('./translator');
+const referencePrices = require('./referencePrices');
 
 // AlecaFrame / warframe-api-helper 的 lastData.dat 使用固定 AES-128-CBC 密钥加密
 const KEY = Buffer.from([76, 69, 79, 45, 65, 76, 69, 67, 9, 69, 79, 45, 65, 76, 69, 67]);
@@ -921,7 +922,62 @@ function writePriceCache(cache) {
 
 function getCachedTradePrices() {
   const cache = readPriceCache();
-  return { ok: true, fetchedAt: cache.fetchedAt, items: cache.items };
+  return {
+    ok: true,
+    fetchedAt: cache.fetchedAt,
+    items: cache.items,
+    reference: referencePrices.getStatus(),
+  };
+}
+
+// 将 wm-reference-prices 的 4 小时快照合并进本地价格缓存（滞后兜底）
+// 规则：按 updatedAt 取较新者；同一时间优先保留实时价（source=live）
+function mergeReferencePricesIntoCache() {
+  const ref = referencePrices.getReferencePrices();
+  const refItems = ref?.items && typeof ref.items === 'object' ? ref.items : null;
+  if (!refItems) return { merged: 0, total: 0, fetchedAt: 0 };
+  const refFetchedAt = Number(ref.fetchedAt) || 0;
+  const cache = readPriceCache();
+  let merged = 0;
+  for (const [slug, entry] of Object.entries(refItems)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const refUpdatedAt = Number(entry.updatedAt) || refFetchedAt;
+    const refEntry = {
+      ...entry,
+      source: 'reference',
+      referenceAt: refFetchedAt || refUpdatedAt,
+    };
+    const existing = cache.items[slug];
+    if (!existing) {
+      cache.items[slug] = refEntry;
+      merged += 1;
+      continue;
+    }
+    const existingAt = Number(existing.updatedAt) || 0;
+    const existingIsReference = existing.source === 'reference';
+    if (existingAt > refUpdatedAt) continue;
+    if (existingAt === refUpdatedAt && !existingIsReference) continue;
+    cache.items[slug] = refEntry;
+    merged += 1;
+  }
+  if (merged > 0) writePriceCache(cache);
+  return { merged, total: Object.keys(refItems).length, fetchedAt: refFetchedAt };
+}
+
+// 同步远端参考快照并合并到本地价格缓存
+async function syncReferencePrices() {
+  const result = await referencePrices.syncReferenceData();
+  const merge = mergeReferencePricesIntoCache();
+  const cache = readPriceCache();
+  return {
+    ok: Boolean(result?.ok),
+    updated: Boolean(result?.updated),
+    skipped: Boolean(result?.skipped),
+    merged: merge.merged,
+    total: merge.total,
+    reference: referencePrices.getStatus(),
+    cache: { fetchedAt: cache.fetchedAt, items: cache.items },
+  };
 }
 
 let relicCatalogMap = null;
@@ -1101,10 +1157,10 @@ async function fetchTradePrices(slugs = [], force = false, event = null) {
       let entry;
       if (maxRank > 0) {
         const orders = await wfm.getItemOrders(slug);
-        entry = { ...summarizeRankedOrders(orders, maxRank), updatedAt: Date.now() };
+        entry = { ...summarizeRankedOrders(orders, maxRank), updatedAt: Date.now(), source: 'live' };
       } else {
         const orders = await wfm.getTopOrders(slug);
-        entry = { ...summarizeSellList(orders?.sell), updatedAt: Date.now() };
+        entry = { ...summarizeSellList(orders?.sell), updatedAt: Date.now(), source: 'live' };
       }
       cache.items[slug] = entry;
       fetched += 1;
@@ -1130,6 +1186,7 @@ module.exports = {
   syncInventoryIcons,
   getCachedTradePrices,
   fetchTradePrices,
+  syncReferencePrices,
   getRelicInfo,
   scheduleCatalogCheck,
   catalogStatus: catalogUpdater.catalogStatus,

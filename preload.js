@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('inventory:iconUpdated', listener);
   },
   inventoryPriceCache: () => ipcRenderer.invoke('inventory:priceCache'),
+  inventoryReferenceSync: () => ipcRenderer.invoke('inventory:referenceSync'),
   inventoryPrices: (slugs, force) => ipcRenderer.invoke('inventory:prices', slugs, force),
   inventoryRelicInfo: (itemType) => ipcRenderer.invoke('inventory:relicInfo', itemType),
   inventoryCatalogStatus: () => ipcRenderer.invoke('inventory:catalogStatus'),
