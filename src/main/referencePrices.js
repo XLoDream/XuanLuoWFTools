@@ -9,7 +9,9 @@ const JSDELIVR_BASES = [
   `https://cdn.jsdelivr.net/gh/${REPO}@main`,
   `https://fastly.jsdelivr.net/gh/${REPO}@main`,
 ];
+// 镜像优先于 jsDelivr：jsDelivr 的分支缓存可能长时间不更新，导致拉到旧快照
 const PROXY_MIRRORS = [
+  'https://ghproxy.net/',
   'https://ghfast.top/',
   'https://gh-proxy.com/',
 ];
@@ -22,7 +24,7 @@ const META_FILE = 'wm-reference-meta.json';
 const SYNC_MIN_INTERVAL = 10 * 60 * 1000;
 // 参考快照超过 5 小时未更新视为过期提醒（上游 4 小时一更，留出构建时间）
 const REFERENCE_STALE_AFTER = 5 * 60 * 60 * 1000;
-const FETCH_TIMEOUT = 12000;
+const FETCH_TIMEOUT = 15000;
 
 let state = {
   loaded: false,
@@ -71,13 +73,14 @@ function ensureLoaded() {
 function remoteUrls(remoteFile) {
   const direct = `${RAW_BASE}/${remoteFile}`;
   return [
-    ...JSDELIVR_BASES.map((base) => `${base}/${remoteFile}`),
     ...PROXY_MIRRORS.map((mirror) => `${mirror}${direct}`),
+    ...JSDELIVR_BASES.map((base) => `${base}/${remoteFile}`),
     direct,
   ];
 }
 
-async function fetchRemoteJson(remoteFile) {
+async function fetchRemoteJson(remoteFile, minFetchedAt = 0) {
+  let best = null;
   for (const url of remoteUrls(remoteFile)) {
     try {
       const response = await fetch(url, {
@@ -89,12 +92,18 @@ async function fetchRemoteJson(remoteFile) {
       });
       if (!response.ok) continue;
       const data = await response.json();
-      if (data && typeof data === 'object') return { data, url };
+      if (!data || typeof data !== 'object') continue;
+      const fetchedAt = Number(data.fetchedAt) || 0;
+      if (!best || fetchedAt > (Number(best.data?.fetchedAt) || 0)) {
+        best = { data, url };
+      }
+      // 拿到比本地缓存更新的数据即可结束，避免继续请求其他来源
+      if (fetchedAt > minFetchedAt) return best;
     } catch {
       // 尝试下一个来源
     }
   }
-  return null;
+  return best;
 }
 
 function getStatus() {
@@ -133,8 +142,8 @@ async function syncReferenceData({ force = false } = {}) {
   syncPromise = (async () => {
     const attemptedAt = Date.now();
     const [itemsResult, pricesResult] = await Promise.all([
-      fetchRemoteJson('items.json'),
-      fetchRemoteJson('prices.json'),
+      fetchRemoteJson('items.json', Number(state.items?.fetchedAt) || 0),
+      fetchRemoteJson('prices.json', Number(state.prices?.fetchedAt) || 0),
     ]);
 
     let updated = false;
