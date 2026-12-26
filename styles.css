@@ -3118,3 +3118,26 @@ textarea:focus-visible,
   background: color-mix(in srgb, var(--warning) 14%, transparent);
   border-color: color-mix(in srgb, var(--warning) 36%, var(--line));
 }
+
+/* 信条 / 终幕武器商店卡片 */
+.ws-reset { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.weapon-store-list { display: grid; gap: 6px; }
+.weapon-store-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-width: 0; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card-2);
+}
+.weapon-store-name {
+  min-width: 0; color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.weapon-store-bonus { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+.weapon-store-element {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.weapon-store-element-icon { display: block; flex: none; width: 16px; height: 16px; object-fit: contain; }
+.weapon-store-percent {
+  min-width: 3.2rem; text-align: right; color: var(--accent);
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+}

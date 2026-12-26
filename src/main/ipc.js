@@ -3,6 +3,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { BrowserWindow, ipcMain, session, shell } = require('electron');
 const { getDataDir, toUnpackedPath } = require('./constants');
+const referencePrices = require('./referencePrices');
 const { readParsedWorldState, syncWorldState } = require('./worldState');
 const { launch } = require('./launcher');
 const { translateItemNames } = require('./translator');
@@ -417,6 +418,14 @@ function registerIpc() {
     return ws.voidTrader || (Array.isArray(ws.voidTraders) ? ws.voidTraders[0] : null) || null;
   });
   ipcMain.handle('app:vaultTrader', () => readParsedWorldState()?.vaultTrader || null);
+  ipcMain.handle('app:weaponStores', async (_e, force) => {
+    try {
+      await referencePrices.syncWeaponStores({ force: Boolean(force) });
+    } catch (err) {
+      console.error('[weaponStores] 同步失败：', err?.message || err);
+    }
+    return referencePrices.getWeaponStores();
+  });
   ipcMain.handle('app:arbitration', (_e, rangeHours) => getCurrentArbitration(rangeHours));
   ipcMain.handle('app:arbitrationTiers', (_e, rangeHours) => getArbitrationTierList(rangeHours));
   ipcMain.handle('app:translateItems', (_e, names) => translateItemNames(names));

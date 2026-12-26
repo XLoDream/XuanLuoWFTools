@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('api', {
   getPrefs: () => ipcRenderer.sendSync('app:getPrefs'),
   setPrefs: (data) => ipcRenderer.send('app:setPrefs', data),
   worldState: () => ipcRenderer.invoke('app:worldState'),
+  weaponStores: (force) => ipcRenderer.invoke('app:weaponStores', Boolean(force)),
   refresh: () => ipcRenderer.invoke('app:refresh'),
   news: () => ipcRenderer.invoke('app:news'),
   events: () => ipcRenderer.invoke('app:events'),

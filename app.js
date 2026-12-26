@@ -626,6 +626,150 @@ async function loadEvents() {
   }
 }
 
+// ---------- 信条 / 终幕武器商店 ----------
+const tenetStoreListEl = document.getElementById('tenetStoreList');
+const codaStoreListEl = document.getElementById('codaStoreList');
+const tenetStoreResetEl = document.getElementById('tenetStoreReset');
+const codaStoreResetEl = document.getElementById('codaStoreReset');
+
+const WEAPON_ELEMENT_FALLBACK_ZH = {
+  Heat: '火焰',
+  Cold: '冰冻',
+  Electricity: '电击',
+  Toxin: '毒素',
+  Magnetic: '磁力',
+  Radiation: '辐射',
+  Impact: '冲击',
+  Puncture: '穿刺',
+  Slash: '切割',
+  Viral: '病毒',
+  Corrosive: '腐蚀',
+  Gas: '毒气',
+  Blast: '爆炸',
+  Void: '虚空',
+};
+
+const WEAPON_ELEMENT_ICONS = {
+  Impact: 'ImpactSymbol.png',
+  Cold: 'ColdSymbol.png',
+  Magnetic: 'MagneticSymbol.png',
+  Radiation: 'RadiationSymbol.png',
+  Toxin: 'ToxinSymbol.png',
+  Heat: 'HeatSymbol.png',
+  Electricity: 'ElectricitySymbol.png',
+};
+
+function updateWeaponStoreReset(resetEl, store, prefix = '') {
+  if (!resetEl) return;
+  resetEl.textContent = '';
+  if (!store) {
+    resetEl.title = '';
+    return;
+  }
+  if (prefix) resetEl.appendChild(document.createTextNode(prefix));
+  if (store.resetsAt) {
+    if (prefix) resetEl.appendChild(document.createTextNode(' · '));
+    resetEl.appendChild(document.createTextNode('刷新 '));
+    const cd = document.createElement('span');
+    cd.dataset.localCountdown = store.resetsAt;
+    cd.textContent = formatRemaining(store.resetsAt, true);
+    resetEl.appendChild(cd);
+    resetEl.title = `下次轮换：${new Date(store.resetsAt).toLocaleString('zh-CN', { hour12: false })}`;
+  } else {
+    resetEl.title = '';
+  }
+  if (store.expired) resetEl.appendChild(document.createTextNode(' · 已过期'));
+}
+
+function createWeaponStoreCard(offer) {
+  const row = document.createElement('div');
+  row.className = 'weapon-store-item';
+
+  const name = document.createElement('span');
+  name.className = 'weapon-store-name';
+  name.textContent = offer?.zh || offer?.en || '未知武器';
+  if (offer?.en) name.title = `${name.textContent}（${offer.en}）`;
+  row.appendChild(name);
+
+  const bonusWrap = document.createElement('span');
+  bonusWrap.className = 'weapon-store-bonus';
+
+  const element = String(offer?.element || '').trim();
+  const elementZh = offer?.elementZh || WEAPON_ELEMENT_FALLBACK_ZH[element] || element;
+  if (element || elementZh) {
+    const elementEl = document.createElement('span');
+    elementEl.className = 'weapon-store-element';
+    elementEl.title = element ? `元素：${elementZh}（${element}）` : '';
+    const iconFile = WEAPON_ELEMENT_ICONS[element];
+    if (iconFile) {
+      const img = document.createElement('img');
+      img.className = 'weapon-store-element-icon';
+      img.src = `assets/elements/${iconFile}`;
+      img.alt = '';
+      img.width = 16;
+      img.height = 16;
+      img.decoding = 'async';
+      elementEl.appendChild(img);
+    }
+    const text = document.createElement('span');
+    text.className = 'weapon-store-element-text';
+    text.textContent = elementZh || element;
+    elementEl.appendChild(text);
+    bonusWrap.appendChild(elementEl);
+  }
+
+  const bonus = Number(offer?.bonus);
+  if (Number.isFinite(bonus)) {
+    const percent = document.createElement('span');
+    percent.className = 'weapon-store-percent';
+    percent.textContent = `${bonus.toFixed(1)}%`;
+    bonusWrap.appendChild(percent);
+  }
+  row.appendChild(bonusWrap);
+  return row;
+}
+
+function renderWeaponStoreList(listEl, resetEl, store, { prefix = '', emptyTitle = '暂无轮换武器', failed = false } = {}) {
+  if (!listEl) return;
+  updateWeaponStoreReset(resetEl, store, prefix);
+  listEl.textContent = '';
+  const offers = Array.isArray(store?.offers) ? store.offers : [];
+  if (!offers.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    const b = document.createElement('b');
+    b.textContent = failed ? '武器商店加载失败' : emptyTitle;
+    empty.appendChild(b);
+    listEl.appendChild(empty);
+    return;
+  }
+  offers.forEach((offer) => listEl.appendChild(createWeaponStoreCard(offer)));
+}
+
+function renderWeaponStores(payload, { failed = false } = {}) {
+  const data = payload?.data || {};
+  renderWeaponStoreList(tenetStoreListEl, tenetStoreResetEl, data.tenet, {
+    emptyTitle: '暂无信条轮换信息',
+    failed,
+  });
+  const codaPrefix = data.coda?.batch ? `批次 ${data.coda.batch}` : '';
+  renderWeaponStoreList(codaStoreListEl, codaStoreResetEl, data.coda, {
+    prefix: codaPrefix,
+    emptyTitle: '暂无终幕轮换信息',
+    failed,
+  });
+  scheduleMasonryLayout();
+}
+
+async function loadWeaponStores(force = false) {
+  try {
+    const payload = await window.api?.weaponStores?.(force);
+    renderWeaponStores(payload && payload.data ? payload : null);
+  } catch {
+    renderWeaponStores(null, { failed: true });
+  }
+}
+
 // ---------- 首页警报 ----------
 const alertListEl = document.getElementById('alertList');
 
@@ -4009,6 +4153,7 @@ async function refreshAll() {
       loadCalendar(),
       loadArbitration(),
       loadMiscData(),
+      loadWeaponStores(true),
     ]);
     markRefreshed();
     showToast('刷新成功', 'success');
@@ -4316,6 +4461,7 @@ const HOME_SUBNAV_GROUPS = [
     match: (id) => [
       'events', 'alerts', 'sortie', 'duviri', 'nightwave', 'invasions',
       'daily-deals', 'archimedeas-deep', 'archimedeas-temporal', 'descendia',
+      'tenet-store', 'coda-store',
     ].includes(id),
   },
   { filter: 'fissures', label: '裂缝', match: (id) => FISSURE_PANEL_IDS.includes(id) },
@@ -11836,6 +11982,7 @@ window.addEventListener('load', async () => {
     loadVaultTrader(),
     loadArbitration(),
     loadMiscData(),
+    loadWeaponStores(),
   ]);
   markRefreshed();
   setInterval(tickCountdowns, 1000);

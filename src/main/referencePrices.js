@@ -18,6 +18,7 @@ const PROXY_MIRRORS = [
 
 const ITEMS_FILE = 'wm-reference-items.json';
 const PRICES_FILE = 'wm-reference-prices.json';
+const WEAPON_STORES_FILE = 'wm-reference-weapon-stores.json';
 const META_FILE = 'wm-reference-meta.json';
 
 // 本地检查远端更新的最短间隔；上游每 4 小时更新一次
@@ -30,9 +31,11 @@ let state = {
   loaded: false,
   items: null,
   prices: null,
+  weaponStores: null,
   meta: null,
 };
 let syncPromise = null;
+let weaponStoresPromise = null;
 
 function cachePath(fileName) {
   return path.join(getDataDir(), fileName);
@@ -66,8 +69,23 @@ function ensureLoaded() {
   if (items && Array.isArray(items.items)) state.items = items;
   const prices = readJsonSafe(cachePath(PRICES_FILE));
   if (prices && prices.items && typeof prices.items === 'object') state.prices = prices;
+  const weaponStores = readJsonSafe(cachePath(WEAPON_STORES_FILE));
+  if (weaponStores && weaponStores.data && typeof weaponStores.data === 'object') {
+    state.weaponStores = weaponStores;
+  }
   const meta = readJsonSafe(cachePath(META_FILE));
   if (meta && typeof meta === 'object') state.meta = meta;
+}
+
+function jsonTimestamp(data) {
+  if (!data || typeof data !== 'object') return 0;
+  const numeric = Number(data.fetchedAt);
+  if (Number.isFinite(numeric) && numeric > 0) return numeric;
+  const updated = Date.parse(data.updatedAt || '');
+  if (Number.isFinite(updated) && updated > 0) return updated;
+  const metaFetched = Number(data.meta?.fetchedAtMs) || Date.parse(data.meta?.fetchedAt || '');
+  if (Number.isFinite(metaFetched) && metaFetched > 0) return metaFetched;
+  return 0;
 }
 
 function remoteUrls(remoteFile) {
@@ -93,8 +111,8 @@ async function fetchRemoteJson(remoteFile, minFetchedAt = 0) {
       if (!response.ok) continue;
       const data = await response.json();
       if (!data || typeof data !== 'object') continue;
-      const fetchedAt = Number(data.fetchedAt) || 0;
-      if (!best || fetchedAt > (Number(best.data?.fetchedAt) || 0)) {
+      const fetchedAt = jsonTimestamp(data);
+      if (!best || fetchedAt > jsonTimestamp(best.data)) {
         best = { data, url };
       }
       // 拿到比本地缓存更新的数据即可结束，避免继续请求其他来源
@@ -206,11 +224,63 @@ async function ensureReferenceItems() {
   return Array.isArray(state.items?.items) ? state.items.items : null;
 }
 
+function getWeaponStores() {
+  ensureLoaded();
+  return state.weaponStores;
+}
+
+// 同步 wm-reference-prices 的 weapon-stores.json（每周一/周二更新）
+async function syncWeaponStores({ force = false } = {}) {
+  ensureLoaded();
+  if (weaponStoresPromise) return weaponStoresPromise;
+  const now = Date.now();
+  const lastAttempt = Number(state.meta?.weaponStoresLastAttemptAt) || 0;
+  if (!force && lastAttempt && now - lastAttempt < SYNC_MIN_INTERVAL) {
+    return { ok: true, updated: false, skipped: true, data: state.weaponStores };
+  }
+
+  weaponStoresPromise = (async () => {
+    const attemptedAt = Date.now();
+    const prevStamp = jsonTimestamp(state.weaponStores);
+    const result = await fetchRemoteJson('weapon-stores.json', prevStamp);
+    let updated = false;
+    const meta = {
+      ...(state.meta || {}),
+      weaponStoresLastAttemptAt: attemptedAt,
+    };
+    if (result?.data?.data && (result.data.data.tenet || result.data.data.coda)) {
+      const nextStamp = jsonTimestamp(result.data);
+      if (!state.weaponStores || nextStamp > prevStamp) {
+        state.weaponStores = result.data;
+        writeJsonSafe(cachePath(WEAPON_STORES_FILE), result.data);
+        meta.weaponStoresUpdatedAt = nextStamp;
+        meta.weaponStoresSource = result.url;
+        updated = true;
+      }
+      meta.weaponStoresSyncedAt = attemptedAt;
+    }
+    state.meta = meta;
+    writeJsonSafe(cachePath(META_FILE), meta);
+    return {
+      ok: Boolean(result?.data || state.weaponStores),
+      updated,
+      data: state.weaponStores,
+      source: meta.weaponStoresSource || '',
+    };
+  })().finally(() => {
+    weaponStoresPromise = null;
+  });
+
+  return weaponStoresPromise;
+}
+
 module.exports = {
   syncReferenceData,
   getStatus,
   getReferencePrices,
   getReferenceItems,
   ensureReferenceItems,
+  syncWeaponStores,
+  getWeaponStores,
   REFERENCE_STALE_AFTER,
 };
