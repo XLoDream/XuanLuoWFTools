@@ -780,8 +780,56 @@ const REWARD_TERMS_ZH = {
   Blueprint: '蓝图',
 };
 
+// 参考 warframe-nexus：官方世界状态会把部分奖励暴露为开发者内部标签，
+// 需先映射为官方本地化表中的英文名才能查到中文
+const OFFICIAL_REWARD_LABELS = new Map([
+  ['christmas scene', 'Festive Interior Decorations'],
+  ['h m syndicate medallion a', 'Coleoptera Lashalus'],
+  ['h m syndicate medallion b', 'Coprophage Feaster'],
+  ['h m syndicate medallion c', 'Blattodea Skitter'],
+  ['h m syndicate medallion d', 'Mantodea Imperatrix'],
+  ['h m syndicate medallion e', 'Apexis Gouger'],
+  ['h m syndicate medallion f', 'Vespidae Lashalus'],
+  ['tau perita resource uncommon', 'Distilled Lashali'],
+  ['tau perita resource rare', 'Anarch Inductor'],
+  ['tau perita resource uncommon container', 'Lashali Essence'],
+]);
+
+function normalizeRewardKey(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/['’‘`´]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function internalNameZh(uniqueName) {
+  if (!uniqueName || !itemInternalNameIndex?.size) return '';
+  const leaf = String(uniqueName).split('/').filter(Boolean).pop() || '';
+  const id = leaf.replace(/[^A-Za-z0-9_']/g, '').toLowerCase();
+  return id ? (itemInternalNameIndex.get(id) || '') : '';
+}
+
 function localizeRewardName(name) {
   return name.replace(/\b(Systems|Chassis|Neuroptics|Blueprint)\b/g, (m) => REWARD_TERMS_ZH[m]);
+}
+
+function localizeRewardItem(raw, uniqueName = '') {
+  let text = String(raw ?? '').trim();
+  if (uniqueName) {
+    const zh = internalNameZh(uniqueName);
+    if (zh) return zh;
+  }
+  if (!text) return '';
+  if (/[\u4e00-\u9fff]/.test(text)) return text;
+  const official = OFFICIAL_REWARD_LABELS.get(normalizeRewardKey(text));
+  if (official) text = official;
+  if (/[\u4e00-\u9fff]/.test(text)) return text;
+  const key = normalizeRewardKey(text);
+  const zh = itemNameIndex?.get(key) || itemNameIndex?.get(key.replace(/[.!?]+$/, ''));
+  if (zh) return zh;
+  return localizeRewardName(text);
 }
 
 function createAlertCard(alert) {
@@ -793,7 +841,7 @@ function createAlertCard(alert) {
   head.className = 'event-head';
   const title = document.createElement('b');
   title.className = 'event-title';
-  title.textContent = [localizeMissionType(m.type, m.missionTypeKey), m.node].filter(Boolean).join(' · ') || alert.tag || '警报';
+  title.textContent = [localizeMissionType(m.type, m.missionTypeKey), localizeWorldNode(m.node)].filter(Boolean).join(' · ') || alert.tag || '警报';
   head.appendChild(title);
   if (alert.expiry) {
     const time = document.createElement('span');
@@ -807,8 +855,18 @@ function createAlertCard(alert) {
   card.appendChild(head);
 
   const reward = m.reward || {};
-  const keys = (reward.countedItems || []).map((c) => c.key).filter(Boolean);
-  const names = (keys.length ? keys : (reward.items || [])).map(localizeRewardName);
+  const toRewardText = (name, count) => {
+    const label = String(name || '').trim();
+    if (!label) return '';
+    return Number(count) > 1 ? `${count} × ${label}` : label;
+  };
+  const counted = (reward.countedItems || [])
+    .map((c) => toRewardText(localizeRewardItem(c?.key || c?.type, c?.uniqueName), c?.count))
+    .filter(Boolean);
+  const plain = (reward.items || [])
+    .map((name) => toRewardText(localizeRewardItem(name), 1))
+    .filter(Boolean);
+  const names = counted.length ? counted : plain;
   const parts = [...new Set(names)];
   if (reward.credits > 0) parts.push(`${reward.credits} 星币`);
   if (parts.length) {
@@ -1231,10 +1289,36 @@ function localizeSyndicate(name, key) {
   return name || key || '集团';
 }
 
+// 参考 warframe-nexus tau-nodes：星图缺少的 Tau 内部节点名
+const TAU_NODE_NAMES = new Map([
+  ['TauNode104', 'Void Cascade (Fornax)'],
+  ['TauNode124', 'Ooid (Perita)'],
+  ['TauNode151', 'Olivine (Perita)'],
+  ['TauNode152', 'Ooid (Perita)'],
+  ['TauNode153', 'Garnet (Perita)'],
+  ['TauNode154', 'Silica (Perita)'],
+  ['TauNode155', 'Coral (Perita)'],
+  ['TauNode156', 'Basalt (Perita)'],
+]);
+
+// 节点名汉化：Tau 内部节点先映射为星图英文名，再查节点/区域表
+function localizeWorldNode(node) {
+  let text = String(node || '').trim();
+  if (!text || /[\u4e00-\u9fff]/.test(text)) return text;
+  text = TAU_NODE_NAMES.get(text) || text;
+  const m = text.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (!m) return localizeNodePart(text, nodeIndex);
+  const base = localizeNodePart(m[1].trim(), nodeIndex);
+  const regionRaw = m[2].trim();
+  const region = NODE_REGION_ZH[regionRaw.toLowerCase()] || localizeNodePart(regionRaw, regionIndex);
+  return `${base}（${region}）`;
+}
+
 function localizeFissureNode(fissure) {
   let node = fissure.node || '';
   if (/^TauNode\d+$/i.test(node) && fissure.nodeKey) node = fissure.nodeKey;
   if (!node) node = fissure.nodeKey || '';
+  if (/^TauNode\d+$/i.test(node)) return localizeWorldNode(node);
   const m = node.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
   if (!m) return localizeNodePart(node, nodeIndex);
   const base = localizeNodePart(m[1], nodeIndex);
@@ -2395,13 +2479,13 @@ function formatInvasionReward(reward) {
   if (!reward) return '';
   const counted = (reward.countedItems || [])
     .map((c) => {
-      const name = c?.type || localizeRewardName(c?.key || '');
+      const name = localizeRewardItem(c?.type || c?.key, c?.uniqueName);
       if (!name) return '';
       return `${c?.count ?? 1} × ${name}`;
     })
     .filter(Boolean);
   if (counted.length) return counted.join('、');
-  const items = (reward.items || []).filter(Boolean).map(localizeRewardName);
+  const items = (reward.items || []).filter(Boolean).map((name) => localizeRewardItem(name));
   if (items.length) return items.join('、');
   if (reward.credits > 0) return `${reward.credits} 星币`;
   return '';
