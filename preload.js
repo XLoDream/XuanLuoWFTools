@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('api', {
   inventoryStatus: () => ipcRenderer.invoke('inventory:status'),
   inventoryLoad: () => ipcRenderer.invoke('inventory:load'),
   inventoryRefresh: () => ipcRenderer.invoke('inventory:refresh'),
+  inventoryImport: () => ipcRenderer.invoke('inventory:import'),
   inventoryFavorite: (itemType) => ipcRenderer.invoke('inventory:favorite', itemType),
   inventoryIcon: (imageName) => ipcRenderer.invoke('inventory:icon', imageName),
   inventoryUpdateIcons: (force) => ipcRenderer.invoke('inventory:updateIcons', Boolean(force)),

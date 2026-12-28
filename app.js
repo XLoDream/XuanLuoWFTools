@@ -9884,12 +9884,14 @@ async function updateInvStatus() {
     if (status.sourceExists) {
       parts.push(`已检测到 AlecaFrame 数据（同步于 ${invFormatTime(status.sourceMtimeMs)}，${(status.sourceSize / 1024 / 1024).toFixed(2)} MB）`);
     } else {
-      parts.push('未检测到 AlecaFrame 的 lastData.dat，请先启动 AlecaFrame 并等待游戏同步');
+      parts.push(status.cacheExists || status.decryptedExists
+        ? '默认位置未检测到 AlecaFrame 数据，正在使用已导入的库存快照'
+        : '未检测到 AlecaFrame 的 lastData.dat，请先启动 AlecaFrame 并等待游戏同步');
     }
     parts.push(status.cacheExists
       ? `数据目录快照：${invFormatTime(status.cacheMtimeMs)}`
       : '数据目录暂无库存快照');
-    invSetNotice(parts.join(' · '), !status.sourceExists);
+    invSetNotice(parts.join(' · '), !status.sourceExists && !status.cacheExists && !status.decryptedExists);
     return status;
   } catch {
     invSetNotice('读取 AlecaFrame 状态失败。', true);
@@ -11925,27 +11927,30 @@ function prewarmInvIcons(data) {
   }
 }
 
-async function loadInventoryPage(forceRefresh) {
+async function loadInventoryPage(forceRefresh, chooseFile = false) {
   if (invState.busy || !window.api?.inventoryLoad) return;
   invState.busy = true;
   if (invRefreshBtn) invRefreshBtn.disabled = true;
+  document.querySelectorAll('[data-inv-import]').forEach((btn) => { btn.disabled = true; });
   try {
-    const result = forceRefresh
-      ? await window.api.inventoryRefresh()
-      : await window.api.inventoryLoad();
-    const status = await updateInvStatus();
-    const sourceMissing = Boolean(status && status.sourceExists === false);
-    if (!result?.ok || sourceMissing) {
+    const result = chooseFile
+      ? await window.api.inventoryImport()
+      : (forceRefresh ? await window.api.inventoryRefresh() : await window.api.inventoryLoad());
+    if (result?.canceled) return;
+    if (chooseFile && !result?.ok) {
+      showToast(result?.error || '导入库存失败', 'error');
+      return;
+    }
+    await updateInvStatus();
+    if (!result?.ok) {
       invState.data = null;
       renderInvAssistant();
-      const missingMsg = sourceMissing
-        ? '未检测到 AlecaFrame 的 lastData.dat，请先安装并运行 AlecaFrame 并完成一次库存同步。'
-        : (result?.error && !/尚未导入/.test(result.error)
-          ? result.error
-          : '未检测到 AlecaFrame 的 lastData.dat，请先安装并运行 AlecaFrame 并完成一次库存同步。');
-      if (!result?.ok) invSetNotice(result?.error || '库存数据读取失败', true);
+      const missingMsg = result?.error && !/尚未导入/.test(result.error)
+        ? result.error
+        : '未检测到 AlecaFrame 的 lastData.dat，请先安装并运行 AlecaFrame 并完成一次库存同步，或手动选择库存文件。';
+      invSetNotice(result?.error || '库存数据读取失败', true);
       setInvMissingMode(true, missingMsg);
-      if (forceRefresh && !result?.ok) showToast(result?.error || '刷新库存失败', 'error');
+      if (forceRefresh || chooseFile) showToast(result?.error || '库存读取失败', 'error');
     } else {
       invState.data = result;
       invState.page = 1;
@@ -11966,9 +11971,9 @@ async function loadInventoryPage(forceRefresh) {
       renderInvList();
       updateInvPriceInfo();
       renderInvAssistant();
-      maybeFetchInvPrices(Boolean(forceRefresh));
-      if (forceRefresh) {
-        showToast(`库存已刷新（${invFormatNumber(result.summary.totalRecords)} 种物品）`, 'success');
+      maybeFetchInvPrices(Boolean(forceRefresh || chooseFile));
+      if (forceRefresh || chooseFile) {
+        showToast(`库存已${chooseFile ? '导入' : '刷新'}（${invFormatNumber(result.summary.totalRecords)} 种物品）`, 'success');
       }
     }
   } catch (err) {
@@ -11980,10 +11985,14 @@ async function loadInventoryPage(forceRefresh) {
   } finally {
     invState.busy = false;
     if (invRefreshBtn) invRefreshBtn.disabled = false;
+    document.querySelectorAll('[data-inv-import]').forEach((btn) => { btn.disabled = false; });
   }
 }
 
 btnInvPrices?.addEventListener('click', () => fetchInvPrices(true, true));
+document.querySelectorAll('[data-inv-import]').forEach((btn) => {
+  btn.addEventListener('click', () => loadInventoryPage(false, true));
+});
 document.querySelectorAll('[data-inv-missing-refresh]').forEach((btn) => {
   btn.addEventListener('click', () => loadInventoryPage(true));
 });

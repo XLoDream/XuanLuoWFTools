@@ -480,6 +480,7 @@
             </div>
             <div class="head-actions">
               <button class="btn-sm primary" id="btnRefreshInventory">刷新库存</button>
+              <button class="btn-sm" data-inv-import>选择库存文件</button>
               <button class="btn-sm" id="btnOpenInventoryDataDir">打开数据目录</button>
             </div>
           </div>
@@ -487,7 +488,7 @@
           <div class="wm-notice inv-notice" id="invNotice">
             <b>本功能依托于 AlecaFrame 运行。</b>
             请先启动 AlecaFrame 并在游戏内完成库存同步，再点击「刷新库存」将
-            <code>%LOCALAPPDATA%\AlecaFrame\lastData.dat</code> 复制到应用数据目录并解密展示。
+            <code>%LOCALAPPDATA%\AlecaFrame\lastData.dat</code> 复制到应用数据目录并解密展示；也可手动选择 <code>lastData.dat</code>。
             <span id="invStatusText"></span>
           </div>
 
@@ -613,6 +614,7 @@
               <p class="inv-missing-error" data-inv-missing-error></p>
               <div class="inv-missing-actions">
                 <button type="button" class="btn-sm primary" data-inv-missing-refresh>重新检测库存</button>
+                <button type="button" class="btn-sm" data-inv-import>选择库存文件</button>
                 <button type="button" class="btn-sm" data-inv-missing-install>打开 AlecaFrame 官网</button>
               </div>
             </div>
@@ -675,6 +677,7 @@
               <p class="inv-missing-error" data-inv-missing-error></p>
               <div class="inv-missing-actions">
                 <button type="button" class="btn-sm primary" data-inv-missing-refresh>重新检测库存</button>
+                <button type="button" class="btn-sm" data-inv-import>选择库存文件</button>
                 <button type="button" class="btn-sm" data-inv-missing-install>打开 AlecaFrame 官网</button>
               </div>
             </div>

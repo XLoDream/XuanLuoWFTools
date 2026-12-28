@@ -1,13 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { BrowserWindow, ipcMain, session, shell } = require('electron');
+const { BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
 const { getDataDir, toUnpackedPath } = require('./constants');
 const referencePrices = require('./referencePrices');
 const { readParsedWorldState, syncWorldState } = require('./worldState');
 const { launch } = require('./launcher');
 const { translateItemNames } = require('./translator');
-const { inventoryStatus, loadInventory, refreshInventory, toggleFavorite, inventoryIcon, syncInventoryIcons, getCachedTradePrices, fetchTradePrices, syncReferencePrices, catalogStatus, checkCatalogUpdate, getRelicInfo } = require('./inventory');
+const { inventoryStatus, loadInventory, refreshInventory, importInventory, toggleFavorite, inventoryIcon, syncInventoryIcons, getCachedTradePrices, fetchTradePrices, syncReferencePrices, catalogStatus, checkCatalogUpdate, getRelicInfo } = require('./inventory');
 const iconUpdater = require('./iconUpdater');
 const wfm = require('./wfm');
 
@@ -447,6 +447,19 @@ function registerIpc() {
   ipcMain.handle('inventory:status', () => inventoryStatus());
   ipcMain.handle('inventory:load', () => loadInventory());
   ipcMain.handle('inventory:refresh', () => refreshInventory());
+  ipcMain.handle('inventory:import', async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender);
+    const options = {
+      title: '选择 AlecaFrame 库存文件',
+      filters: [{ name: 'AlecaFrame 库存文件', extensions: ['dat'] }],
+      properties: ['openFile'],
+    };
+    const selection = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options);
+    if (selection.canceled || !selection.filePaths.length) return { canceled: true };
+    return importInventory(selection.filePaths[0]);
+  });
   ipcMain.handle('inventory:favorite', (_e, itemType) => toggleFavorite(itemType));
   ipcMain.handle('inventory:icon', (_e, imageName) => inventoryIcon(imageName));
   iconUpdater.setIconReadyListener((imageName, dataUrl) => {

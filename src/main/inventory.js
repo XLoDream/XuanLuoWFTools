@@ -856,6 +856,32 @@ function loadInventory() {
   return result;
 }
 
+function importInventory(filePath) {
+  scheduleCatalogCheck();
+  try {
+    const raw = fs.readFileSync(filePath);
+    const { top, inventory } = decryptLastData(raw);
+    const cachePath = getCachePath();
+    const decryptedPath = getDecryptedPath();
+    const result = parseInventory(top, inventory, {
+      from: cachePath,
+      copiedAtMs: Date.now(),
+      sourcePath: filePath,
+      cachePath,
+      decryptedPath,
+    });
+    fs.mkdirSync(getDataDir(), { recursive: true });
+    fs.writeFileSync(cachePath, raw);
+    fs.writeFileSync(decryptedPath, JSON.stringify(top), 'utf8');
+    latestData = result;
+    syncInventoryIcons(result);
+    return result;
+  } catch (err) {
+    console.error('[inventory] 导入库存失败：', err);
+    return { ok: false, error: `导入库存失败：${err.message}` };
+  }
+}
+
 function refreshInventory() {
   scheduleCatalogCheck();
   const source = statInfo(SOURCE_FILE);
@@ -1181,6 +1207,7 @@ module.exports = {
   inventoryStatus,
   loadInventory,
   refreshInventory,
+  importInventory,
   toggleFavorite,
   inventoryIcon,
   syncInventoryIcons,
