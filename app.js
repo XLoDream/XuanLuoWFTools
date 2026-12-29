@@ -4786,6 +4786,16 @@ let wfmRecentFilter = 'all';
 let wfmRecentShown = 60;
 
 let wfmRivenWeaponCache = new Map(); // slug -> auctions[]，仅内存缓存，不持久化
+const WFM_RIVEN_CACHE_TTL = 3 * 60 * 1000; // 拍卖列表缓存 3 分钟，过期后重新拉取
+const wfmRivenWeaponCacheAt = new Map(); // slug -> fetchedAt ms
+function wfmRivenCacheFresh(slug) {
+  const at = wfmRivenWeaponCacheAt.get(slug) || 0;
+  return Date.now() - at < WFM_RIVEN_CACHE_TTL;
+}
+function wfmRivenCacheStore(slug, list) {
+  wfmRivenWeaponCache.set(slug, list);
+  wfmRivenWeaponCacheAt.set(slug, Date.now());
+}
 let wfmRivenPosQuery = '';
 let wfmRivenWeapons = [];
 let wfmRivenAttributes = [];
@@ -6810,7 +6820,7 @@ async function fetchWfmRivenAuctions(slug) {
       token: wfmToken || '',
     });
     const list = Array.isArray(auctions) ? auctions : [];
-    wfmRivenWeaponCache.set(slug, list);
+    wfmRivenCacheStore(slug, list);
     return list;
   } catch (err) {
     showToast(`搜索裂罅拍卖失败：${wfmErrorText(err)}`, 'error');
@@ -6825,7 +6835,7 @@ async function selectWfmRivenWeapon(slug) {
   wfmRivenSelectedSlug = slug;
   wfmRivenShown = 60;
 
-  const cached = wfmRivenWeaponCache.get(slug);
+  const cached = wfmRivenCacheFresh(slug) ? wfmRivenWeaponCache.get(slug) : null;
   if (cached) {
     wfmRivenAuctions = cached.slice();
     wfmIndexRiven();
@@ -7473,8 +7483,10 @@ function getWfmCreateLowestIngameSell(orders, item, rankValue) {
   return prices.length ? Math.min(...prices) : null;
 }
 
+let wfmCreatePriceTouched = false; // 用户手动编辑过价格后不再自动覆盖
+
 function applyWfmCreateAutoPrice() {
-  if (wfmEditOrder) return;
+  if (wfmEditOrder || wfmCreatePriceTouched) return;
   if (!wfmCreateItem || !wfmCreateItemOrders.length) return;
   const rankInput = document.getElementById('wfmCreateRank');
   const priceInput = document.getElementById('wfmCreatePrice');
@@ -7483,7 +7495,7 @@ function applyWfmCreateAutoPrice() {
   if (hasRank && !Number.isFinite(rankValue)) return;
   const lowest = getWfmCreateLowestIngameSell(wfmCreateItemOrders, wfmCreateItem, rankValue);
   if (lowest !== null) {
-    if (priceInput) priceInput.value = String(lowest);
+    if (priceInput && !String(priceInput.value).trim()) priceInput.value = String(lowest);
     wfmCreatePriceHint = `当前游戏中的玩家出售的最低价为：${wfmFormatPlatinum(lowest)} 白金`;
   } else {
     wfmCreatePriceHint = '当前游戏中的玩家出售的最低价为：暂无';
@@ -7602,6 +7614,7 @@ function openWfmCreateModal(preset) {
   wfmCreateVisible = true;
   wfmCreateItemOrders = [];
   wfmCreatePriceHint = '';
+  wfmCreatePriceTouched = false;
   wfmCreateOrderFetchSeq += 1;
   const modal = document.getElementById('wfmCreateModal');
   const input = document.getElementById('wfmCreateItemSearch');
@@ -7652,6 +7665,7 @@ function openWfmEditModal(order) {
   wfmCreateVisible = Boolean(order.visible);
   wfmCreateItemOrders = [];
   wfmCreatePriceHint = '';
+  wfmCreatePriceTouched = false;
   wfmCreateOrderFetchSeq += 1;
 
   const modal = document.getElementById('wfmCreateModal');
@@ -7944,6 +7958,7 @@ function wfmMyEntryTime(entry) {
 
 function invalidateWfmAuctionCaches() {
   wfmRivenWeaponCache.clear();
+  wfmRivenWeaponCacheAt.clear();
   wfmLichAuctionCache.clear();
 }
 
@@ -9043,6 +9058,7 @@ document.getElementById('wfmRivenRefreshWeapon')?.addEventListener('click', asyn
   const slug = wfmRivenSelectedSlug;
   if (!slug) return;
   wfmRivenWeaponCache.delete(slug);
+  wfmRivenWeaponCacheAt.delete(slug);
   const list = await fetchWfmRivenAuctions(slug);
   wfmRivenAuctions = list.slice();
   wfmIndexRiven();
@@ -9093,6 +9109,9 @@ document.getElementById('wfmCreateItemSearch')?.addEventListener('focus', (event
   if (event.target.value.trim()) renderWfmCreateSuggestions(event.target.value);
 });
 document.getElementById('wfmCreateRank')?.addEventListener('input', applyWfmCreateAutoPrice);
+document.getElementById('wfmCreatePrice')?.addEventListener('input', () => {
+  wfmCreatePriceTouched = true;
+});
 document.querySelectorAll('#wfmCreateType .wm-seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     wfmCreateType = btn.dataset.value === 'buy' ? 'buy' : 'sell';
@@ -10985,7 +11004,7 @@ async function loadInvRivenRefPrice(preview, seq) {
     if (!attr.meta?.slug) return;
     ownKeyLabels.set(`${attr.meta.slug}:${attr.negative ? '-' : '+'}`, attr.label);
   });
-  let auctions = wfmRivenWeaponCache.get(slug);
+  let auctions = wfmRivenCacheFresh(slug) ? wfmRivenWeaponCache.get(slug) : null;
   try {
     if (!Array.isArray(auctions) || !auctions.length) {
       auctions = await window.api.wfmRivenAuctionSearch({
@@ -10993,7 +11012,7 @@ async function loadInvRivenRefPrice(preview, seq) {
         weaponUrlName: slug,
         token: wfmToken || '',
       });
-      if (Array.isArray(auctions)) wfmRivenWeaponCache.set(slug, auctions.slice());
+      if (Array.isArray(auctions)) wfmRivenCacheStore(slug, auctions.slice());
     }
   } catch (err) {
     if (seq !== invRivenListSeq) return;
