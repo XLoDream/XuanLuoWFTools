@@ -597,18 +597,18 @@ function createEventCard(ev) {
 function renderEvents(events) {
   const items = (events || []).filter((ev) => !isExpired(ev.expiry));
   eventListEl.textContent = '';
+  const panel = panelRow?.querySelector('.event-panel[data-panel="events"]');
+  if (!panel) return;
 
   if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    const b = document.createElement('b');
-    b.textContent = '暂无活动';
-    empty.appendChild(b);
-    eventListEl.appendChild(empty);
+    panel.hidden = true;
+    scheduleMasonryLayout();
     return;
   }
+  panel.hidden = false;
 
   items.forEach((ev) => eventListEl.appendChild(createEventCard(ev)));
+  scheduleMasonryLayout();
 }
 
 async function loadEvents() {

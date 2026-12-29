@@ -1,7 +1,7 @@
 {
   "name": "xuanluo-wf-tools",
   "productName": "XuanLuo WF Tools",
-  "version": "1.1.11",
+  "version": "1.1.12",
   "description": "XuanLuo WF Tools",
   "main": "main.js",
   "private": true,
