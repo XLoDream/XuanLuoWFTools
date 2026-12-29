@@ -392,7 +392,24 @@ async function getRivenAttributes() {
   return rivenAttributesCache;
 }
 
+// 拍卖搜索限流：滑动窗口按分钟计数（紫卡 10 次/分钟，赤毒/姐妹/信条 3 次/分钟）
+const RATE_WINDOW_MS = 60 * 1000;
+const auctionRateWindows = new Map();
+
+function checkAuctionRateLimit(key, limit) {
+  const now = Date.now();
+  const window = (auctionRateWindows.get(key) || []).filter((ts) => now - ts < RATE_WINDOW_MS);
+  if (window.length >= limit) {
+    const waitMs = RATE_WINDOW_MS - (now - window[0]);
+    const waitSec = Math.max(1, Math.ceil(waitMs / 1000));
+    throw new Error(`查询过于频繁（${limit} 次/分钟），请 ${waitSec} 秒后再试`);
+  }
+  window.push(now);
+  auctionRateWindows.set(key, window);
+}
+
 async function searchRivenAuctions(options = {}) {
+  checkAuctionRateLimit('riven', 10);
   const opts = orderOptions(options);
   if (options.token) opts.cookieToken = options.token;
   const params = new URLSearchParams();
@@ -493,6 +510,7 @@ async function getLichMarket(kind) {
 }
 
 async function searchLichAuctions(options = {}) {
+  checkAuctionRateLimit('lich', 3);
   const type = options.type === 'sister' ? 'sister' : 'lich';
   const opts = orderOptions(options);
   if (options.token) opts.cookieToken = options.token;
